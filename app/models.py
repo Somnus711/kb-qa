@@ -15,3 +15,10 @@ class HealthOut(BaseModel):
 
     status: str = Field(description="服务状态，ok 表示可用")
     version: str = Field(description="服务版本号")
+
+
+class EchoOut(BaseModel):
+    """回显接口的响应体。"""
+
+    echo: str = Field(description="原样返回路径参数 name")
+    length: int = Field(description="name 的字符长度")
