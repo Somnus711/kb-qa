@@ -25,6 +25,25 @@ curl http://127.0.0.1:8000/health
 
 浏览器打开 http://127.0.0.1:8000/docs 能看到自动生成的接口文档。
 
+## 接口
+
+### `GET /health`
+
+健康检查，返回服务状态与版本：
+
+```json
+{"status": "ok", "version": "0.1.0"}
+```
+
+### `GET /echo/{name}`
+
+原样回显 `name` 并返回其长度，`name` 长度必须在 1–20 之间，超出返回 `422`：
+
+```bash
+curl http://127.0.0.1:8000/echo/hello
+# {"echo":"hello","length":5}
+```
+
 ## 跑测试
 
 ```bash
@@ -39,7 +58,8 @@ kb-qa/
 │   ├── main.py       # 服务入口、路由
 │   └── models.py     # pydantic 数据契约
 ├── tests/
-│   └── test_health.py
+│   ├── test_health.py
+│   └── test_echo.py
 ├── requirements.txt
 └── .venv/            # 虚拟环境，不进 git
 ```
