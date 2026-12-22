@@ -5,6 +5,7 @@ MockTransport 就是「假的上游」：你给一个 handler 函数，httpx 不
 """
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -53,6 +54,20 @@ def test_chat_returns_content_and_sends_expected_request():
     assert seen["auth"] == "Bearer test-key"
     assert b'"stream"' not in seen["body"]  # 非流式请求不带 stream 字段
     assert b'"model"' in seen["body"]
+
+
+def test_chat_sends_temperature_in_upstream_body():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.read())
+        return _ok("ok")
+
+    client = _client(handler)
+    assert asyncio.run(
+        client.chat([{"role": "user", "content": "hi"}], temperature=0.7)
+    ) == "ok"
+    assert seen["body"]["temperature"] == 0.7
 
 
 def test_chat_retries_429_then_succeeds():

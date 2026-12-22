@@ -53,6 +53,12 @@ class ChatIn(BaseModel):
         max_length=128,
         description="覆盖该提供方的默认模型名；不传则用提供方配置的模型",
     )
+    temperature: float | None = Field(
+        default=None,
+        ge=0,
+        le=2,
+        description="采样温度，范围 0–2；不传则使用上游默认值",
+    )
 
 
 class ChatOut(BaseModel):

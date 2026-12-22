@@ -77,13 +77,21 @@ def echo_name(name: str = Path(..., min_length=1, max_length=20)) -> EchoOut:
     return EchoOut(echo=name, length=len(name))
 
 
+def _completion_params(body: ChatIn) -> dict[str, float]:
+    """只把调用方显式传入的可选参数带给上游，不传就不出现在请求体里。"""
+    params: dict[str, float] = {}
+    if body.temperature is not None:
+        params["temperature"] = body.temperature
+    return params
+
+
 @app.post("/chat", response_model=ChatOut)
 async def chat(body: ChatIn) -> ChatOut:
     """非流式：等模型说完，一次性返回。"""
     client = _resolve_client(body.provider, body.model)
     messages = [m.model_dump() for m in body.messages]
     try:
-        reply = await client.chat(messages)
+        reply = await client.chat(messages, **_completion_params(body))
     except LLMCallError as exc:
         # 上游挂了不是调用方的错：502；如果上游说限流，就 429 让调用方自己退避
         raise HTTPException(status_code=exc.status or 502, detail=str(exc)) from exc
@@ -95,10 +103,11 @@ async def chat_stream(body: ChatIn) -> StreamingResponse:
     """流式：SSE，每吐一个增量就发一行 `data: {...}`，结束时发 `data: [DONE]`。"""
     client = _resolve_client(body.provider, body.model)
     messages = [m.model_dump() for m in body.messages]
+    params = _completion_params(body)
 
     async def event_gen():
         try:
-            async for chunk in client.stream_chat(messages):
+            async for chunk in client.stream_chat(messages, **params):
                 yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
         except LLMCallError as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"

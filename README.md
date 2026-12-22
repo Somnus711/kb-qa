@@ -56,7 +56,7 @@ curl http://127.0.0.1:8000/echo/hello
 
 ### `POST /chat`
 
-非流式聊天。请求体除了 `messages`，还可以可选传 `provider` 和 `model` 指定用哪个提供方的哪个模型：
+非流式聊天。请求体除了 `messages`，还可以可选传 `provider` 和 `model` 指定用哪个提供方的哪个模型，传 `temperature`（0–2）控制采样温度；不传则使用上游默认值：
 
 ```bash
 # 用默认提供方（LLM_PROVIDER）的默认模型

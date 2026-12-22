@@ -138,7 +138,10 @@ class LLMClient:
                             if not data:
                                 continue
                             chunk = json.loads(data)
-                            delta = chunk["choices"][0].get("delta") or {}
+                            choices = chunk.get("choices") or []
+                            if not choices:
+                                continue  # 有的网关最后会补一条只有 usage 的块
+                            delta = choices[0].get("delta") or {}
                             content = delta.get("content")
                             if content:
                                 emitted = True

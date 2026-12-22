@@ -9,9 +9,11 @@ class FakeClient:
     model = "deepseek-chat"
 
     async def chat(self, messages, **params) -> str:
+        self.last_params = params
         return "你好"
 
     async def stream_chat(self, messages, **params):
+        self.last_params = params
         for chunk in ["你", "好"]:
             yield chunk
 
@@ -50,6 +52,45 @@ def test_chat_stream_endpoint_emits_sse(monkeypatch):
         'data: {"delta": "好"}',
         "data: [DONE]",
     ]
+
+
+def test_chat_passes_temperature_when_given(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(main, "_client", fake)
+    client = TestClient(main.app)
+    resp = client.post(
+        "/chat",
+        json={
+            "messages": [{"role": "user", "content": "hi"}],
+            "temperature": 0.7,
+        },
+    )
+    assert resp.status_code == 200
+    assert fake.last_params == {"temperature": 0.7}
+
+
+def test_chat_omits_temperature_when_not_given(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(main, "_client", fake)
+    client = TestClient(main.app)
+    resp = _post_chat(client, "/chat")
+    assert resp.status_code == 200
+    assert fake.last_params == {}
+
+
+def test_chat_rejects_out_of_range_temperature(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(main, "_client", fake)
+    client = TestClient(main.app)
+    for value in [-0.1, 2.1]:
+        resp = client.post(
+            "/chat",
+            json={
+                "messages": [{"role": "user", "content": "hi"}],
+                "temperature": value,
+            },
+        )
+        assert resp.status_code == 422
 
 
 def test_chat_passes_provider_and_model_to_client(monkeypatch):
