@@ -7,6 +7,8 @@
 3. 文档（/docs 里的 schema 由它自动生成，不用手写 Swagger 注解）
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -22,3 +24,39 @@ class EchoOut(BaseModel):
 
     echo: str = Field(description="原样返回路径参数 name")
     length: int = Field(description="name 的字符长度")
+
+
+class ChatMessage(BaseModel):
+    """一条对话消息。role 只有三种：系统设定、用户、模型。"""
+
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(min_length=1, description="消息正文")
+
+
+class ChatIn(BaseModel):
+    """聊天请求体。"""
+
+    messages: list[ChatMessage] = Field(
+        min_length=1,
+        max_length=50,
+        description="本轮上下文。多轮对话由调用方把历史也一起带上来",
+    )
+    provider: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=32,
+        description="模型提供方：deepseek / magpie。不传则用 LLM_PROVIDER 配置的默认值",
+    )
+    model: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="覆盖该提供方的默认模型名；不传则用提供方配置的模型",
+    )
+
+
+class ChatOut(BaseModel):
+    """聊天响应体。"""
+
+    reply: str = Field(description="模型回复正文")
+    model: str = Field(description="实际使用的模型名")

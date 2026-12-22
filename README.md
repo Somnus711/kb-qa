@@ -25,6 +25,16 @@ curl http://127.0.0.1:8000/health
 
 浏览器打开 http://127.0.0.1:8000/docs 能看到自动生成的接口文档。
 
+## 配置模型提供方
+
+把 `.env.example` 复制成 `.env`，按需填写。目前支持两个 OpenAI 兼容协议的提供方：
+
+- `deepseek`：DeepSeek 官方 API（`DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL`）
+- `magpie`：Magpie 代理（`MAGPIE_API_KEY` / `MAGPIE_BASE_URL` / `MAGPIE_MODEL`，`base_url` 按代理实际地址填写）
+
+`LLM_PROVIDER` 决定不传 `provider` 时的默认提供方（`deepseek` 或 `magpie`）。
+超时、重试、并发数两个提供方共用：`LLM_TIMEOUT` / `LLM_MAX_RETRIES` / `LLM_MAX_CONCURRENCY`。
+
 ## 接口
 
 ### `GET /health`
@@ -43,6 +53,23 @@ curl http://127.0.0.1:8000/health
 curl http://127.0.0.1:8000/echo/hello
 # {"echo":"hello","length":5}
 ```
+
+### `POST /chat`
+
+非流式聊天。请求体除了 `messages`，还可以可选传 `provider` 和 `model` 指定用哪个提供方的哪个模型：
+
+```bash
+# 用默认提供方（LLM_PROVIDER）的默认模型
+curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "{\"messages\":[{\"role\":\"user\",\"content\":\"你好\"}]}"
+
+# 显式走 Magpie 代理，并覆盖模型名
+curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "{\"messages\":[{\"role\":\"user\",\"content\":\"你好\"}],\"provider\":\"magpie\",\"model\":\"auto/qwen4-max\"}"
+# {"reply":"...","model":"qwen-max"}
+```
+
+> Windows cmd 用双引号包 JSON，里面的双引号写成 `\"`；单引号在 cmd 里不是字符串定界符，会被当成 JSON 的一部分导致 `json_invalid`。
+
+`POST /chat/stream` 接受同样的请求体，以 SSE 返回流式增量；未知 `provider` 返回 `400`，缺少对应提供方配置返回 `500`。
 
 ## 跑测试
 
