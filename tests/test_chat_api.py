@@ -139,6 +139,30 @@ def test_chat_unknown_provider_returns_400(monkeypatch):
     assert resp.status_code == 400
 
 
+def test_chat_upstream_error_with_status_returns_that_status(monkeypatch):
+    class FailingClient(FakeClient):
+        async def chat(self, messages, **params) -> str:
+            raise main.LLMCallError("上游限流了", status=429)
+
+    monkeypatch.setattr(main, "_client", FailingClient())
+    client = TestClient(main.app)
+    resp = _post_chat(client, "/chat")
+    assert resp.status_code == 429
+    assert resp.json() == {"detail": "上游限流了"}
+
+
+def test_chat_upstream_error_without_status_returns_502(monkeypatch):
+    class FailingClient(FakeClient):
+        async def chat(self, messages, **params) -> str:
+            raise main.LLMCallError("连接超时")
+
+    monkeypatch.setattr(main, "_client", FailingClient())
+    client = TestClient(main.app)
+    resp = _post_chat(client, "/chat")
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "连接超时"}
+
+
 def test_get_client_routes_to_magpie_and_caches_by_provider_model(monkeypatch):
     from app import config
 

@@ -13,11 +13,34 @@ from app.config import ProviderConfig, Settings, UnknownProviderError
 from app.llm import LLMCallError, LLMClient, LLMConfigError
 from app.models import ChatIn, ChatOut, EchoOut, HealthOut
 
+from app.logging_conf import configure_logging
+
+configure_logging()
+
 import logging
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="KB-QA Service", version="0.1.0")
+
+import time
+import uuid
+
+from fastapi import Request
+
+
+@app.middleware("http")
+async def access_log(request: Request, call_next):
+    rid = uuid.uuid4().hex[:8]
+    start = time.perf_counter()
+    response = await call_next(request)
+    dur = (time.perf_counter() - start) * 1000
+    logger.info(
+        "rid=%s %s %s -> %s %.1fms",
+        rid, request.method, request.url.path, response.status_code, dur,
+    )
+    response.headers["X-Request-Id"] = rid
+    return response
 
 _client: LLMClient | None = None
 _clients: dict[str, LLMClient] = {}
