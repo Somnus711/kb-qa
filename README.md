@@ -1,6 +1,6 @@
 # KB-QA Service
 
-项目 A（知识库问答 RAG）的服务骨架。第 1 课只做工程基线：能起服务、有数据契约、有测试。
+项目 A（知识库问答 RAG）的服务骨架。
 
 ## 环境
 
@@ -82,11 +82,17 @@ curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "
 ```
 kb-qa/
 ├── app/
-│   ├── main.py       # 服务入口、路由
-│   └── models.py     # pydantic 数据契约
+│   ├── main.py          # 服务入口、路由、访问日志中间件
+│   ├── config.py        # 环境变量与提供方配置
+│   ├── llm.py           # 模型调用层（重试、限流、流式）
+│   ├── logging_conf.py  # 日志配置
+│   └── models.py        # pydantic 数据契约
 ├── tests/
 │   ├── test_health.py
-│   └── test_echo.py
+│   ├── test_echo.py
+│   ├── test_chat_api.py
+│   ├── test_config.py
+│   └── test_llm.py
 ├── requirements.txt
 └── .venv/            # 虚拟环境，不进 git
 ```
