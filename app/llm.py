@@ -129,12 +129,14 @@ class LLMClient:
                         if resp.status_code >= 400:
                             body = (await resp.aread()).decode("utf-8", "replace")
                             self._raise_for_status(resp.status_code, body)
+                        done = False
                         async for line in resp.aiter_lines():
                             if not line.startswith("data:"):
                                 continue  # SSE 的注释行、空行直接跳过
                             data = line[len("data:") :].strip()
                             if data == "[DONE]":
-                                return
+                                done = True
+                                break
                             if not data:
                                 continue
                             chunk = json.loads(data)
@@ -146,6 +148,8 @@ class LLMClient:
                             if content:
                                 emitted = True
                                 yield content
+                        if not done:
+                            raise LLMCallError("上游流提前结束（未收到 [DONE]）")
                 return
             except (httpx.TransportError, httpx.TimeoutException) as exc:
                 last = LLMCallError(f"连接失败: {exc}")

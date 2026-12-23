@@ -13,6 +13,10 @@ from app.config import ProviderConfig, Settings, UnknownProviderError
 from app.llm import LLMCallError, LLMClient, LLMConfigError
 from app.models import ChatIn, ChatOut, EchoOut, HealthOut
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="KB-QA Service", version="0.1.0")
 
 _client: LLMClient | None = None
@@ -20,7 +24,7 @@ _clients: dict[str, LLMClient] = {}
 
 
 def _build_client(
-    settings: Settings, provider: str, cfg: ProviderConfig, model: str
+        settings: Settings, provider: str, cfg: ProviderConfig, model: str
 ) -> LLMClient:
     return LLMClient(
         provider=provider,
@@ -111,6 +115,9 @@ async def chat_stream(body: ChatIn) -> StreamingResponse:
                 yield f"data: {json.dumps({'delta': chunk}, ensure_ascii=False)}\n\n"
         except LLMCallError as exc:
             yield f"data: {json.dumps({'error': str(exc)}, ensure_ascii=False)}\n\n"
+        except Exception as exc:  # 流已开始，状态码改不了，只能在流里报错
+            logger.exception("stream failed")
+            yield f"data: {json.dumps({'error': f'内部错误: {exc}'}, ensure_ascii=False)}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
