@@ -77,6 +77,18 @@ curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "
 .venv\Scripts\python -m pytest -v
 ```
 
+## 文档切分对比
+
+`app/chunking.py` 把 Markdown 文档切成可检索的块，提供三种策略：`fixed_split`（固定长度滑窗，基线）、`heading_split`（一节一块，带 section 路径元数据）、`parent_child_split`（父块=整节上下文，子块=节内段落级小窗）。实现里已处理：扫描标题跳过代码围栏、过长代码块按行重切并补齐围栏、overlap 从句尾取，避免切出不成对的围栏块。
+
+`scripts/chunk_lab.py` 在语料上对比这三种策略，统计块长分布、围栏断裂、section 覆盖率和词面检索命中@3：
+
+```bash
+.venv\Scripts\python -m scripts.chunk_lab
+```
+
+切分时会先合并同一 section 内的过小块（`merge_small_chunks`），合并不上的碎片再按长度过滤（`filter_chunks`），避免导航栏等碎片灌水检索。
+
 ## 目录
 
 ```
@@ -85,14 +97,18 @@ kb-qa/
 │   ├── main.py          # 服务入口、路由、访问日志中间件
 │   ├── config.py        # 环境变量与提供方配置
 │   ├── llm.py           # 模型调用层（重试、限流、流式）
+│   ├── chunking.py      # 文档切分：fixed / heading / parent_child 三种策略
 │   ├── logging_conf.py  # 日志配置
 │   └── models.py        # pydantic 数据契约
+├── scripts/
+│   └── chunk_lab.py     # 切分策略对比实验
 ├── tests/
 │   ├── test_health.py
 │   ├── test_echo.py
 │   ├── test_chat_api.py
 │   ├── test_config.py
-│   └── test_llm.py
+│   ├── test_llm.py
+│   └── test_chunking.py
 ├── requirements.txt
 └── .venv/            # 虚拟环境，不进 git
 ```
