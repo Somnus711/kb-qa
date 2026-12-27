@@ -12,6 +12,7 @@ from app.vectorstore import (
     count_chunks,
     parent_text,
     search,
+    search_diverse,
 )
 
 
@@ -143,5 +144,21 @@ def test_embedder_returning_wrong_dimension_writes_nothing(tmp_path):
         with pytest.raises(VectorStoreError, match="维度"):
             _run(build_index(conn, parents, children, embedder))
         assert count_chunks(conn) == 0
+    finally:
+        conn.close()
+
+
+def test_search_diverse_keeps_at_most_n_per_parent(tmp_path):
+    parents, children, embedder = _fixture()
+    conn = connect(tmp_path / "kb.sqlite3")
+    try:
+        _run(build_index(conn, parents, children, embedder))
+        q = [1, 0, 0, 0]
+        # 不去重时前两条来自同一个父块 a
+        assert [h.parent_id for h in search(conn, q, top_k=2)] == ["a#p00000", "a#p00000"]
+        picks = search_diverse(conn, q, top_k=2, max_per_parent=1)
+        assert [h.chunk_id for h in picks] == ["a#p00000c000", "b#p00000c000"]
+        assert len(search_diverse(conn, q, top_k=2, max_per_parent=2)) == 2
+        assert search_diverse(conn, q, top_k=0) == []
     finally:
         conn.close()

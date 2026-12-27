@@ -264,6 +264,37 @@ def search(
     return hits
 
 
+def search_diverse(
+    conn: sqlite3.Connection,
+    query_vector: Sequence[float],
+    *,
+    top_k: int = 8,
+    min_score: float | None = None,
+    source: str | None = None,
+    max_per_parent: int = 1,
+) -> list[Hit]:
+    """按父块去重的检索：同一父块最多留 max_per_parent 条（分数最高的）。
+
+    先多取 top_k * 4 个候选（防止去重后不够），再去重取前 top_k 条；去重后不够就返回现有的。
+    """
+    if top_k <= 0:
+        return []
+    if max_per_parent <= 0:
+        raise ValueError("max_per_parent 必须是正整数")
+    candidates = search(conn, query_vector, top_k=top_k * 4, min_score=min_score, source=source)
+    counts: dict[str, int] = {}
+    picked: list[Hit] = []
+    for hit in candidates:
+        key = hit.parent_id or hit.chunk_id  # 没有父块的块自己算一组
+        if counts.get(key, 0) >= max_per_parent:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        picked.append(hit)
+        if len(picked) >= top_k:
+            break
+    return picked
+
+
 def parent_text(conn: sqlite3.Connection, parent_id: str) -> str | None:
     """取父块（整节）正文，给生成阶段拼上下文用。"""
     row = conn.execute("SELECT text FROM parents WHERE parent_id = ?", (parent_id,)).fetchone()
