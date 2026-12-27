@@ -1,6 +1,6 @@
 # KB-QA Service
 
-项目 A（知识库问答 RAG）的服务骨架。
+项目 A（知识库问答 RAG）的工程实现：模型调用（重试/限流/SSE）、结构化输出闭环、父子切分、本地 embedding + sqlite-vec 检索。
 
 ## 环境
 
@@ -108,6 +108,8 @@ embedding 后端由 `EMBEDDING_BACKEND` 选择：
 
 `app/vectorstore.py` 的 `search(conn, query_vec, top_k=8, min_score=None, source=None)`：score = 1 − cosine distance，越大越相似；`source` 在 vec0 的 KNN 内直接过滤（先过滤再选邻居）；`min_score` 在 top-k 之后过滤、不足不回填。D7 实测（11,539 子块）：向量 hit@3 = 5/6，top-1 = 4/6、top-5 = 6/6；应答题 top-1 最低 0.729，无关题 top-1 最高 0.683（React），简单直白无关题只有 0.35–0.48。
 
+`search_diverse(conn, query_vec, top_k=8, min_score=None, source=None, max_per_parent=1)` 按父块去重：先取 `top_k * 4` 个候选，同一父块最多保留 `max_per_parent` 条分数最高的，再去重截到 `top_k`，避免同一节的多个子块占满 top-k。
+
 ## 目录
 
 ```
@@ -119,7 +121,7 @@ kb-qa/
 │   ├── embeddings.py       # HTTP embedding 客户端（OpenAI 兼容 /embeddings）
 │   ├── local_embeddings.py # 本地 embedding：fastembed + ONNX（bge-small-zh-v1.5）
 │   ├── embedding_backend.py# 按 EMBEDDING_BACKEND 选 local / http
-│   ├── vectorstore.py      # sqlite-vec：build_index / search / parent_text
+│   ├── vectorstore.py      # sqlite-vec：build_index / search / search_diverse / parent_text
 │   ├── chunking.py         # 文档切分：fixed / heading / parent_child 三种策略
 │   ├── structured.py       # 结构化输出闭环（schema + 校验 + 回喂修复）
 │   ├── logging_conf.py     # 日志配置
