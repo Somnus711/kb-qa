@@ -222,3 +222,6 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 /body.json
+
+# D7: local vector index (rebuild with python -m scripts.build_index)
+/data/

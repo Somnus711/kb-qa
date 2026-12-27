@@ -89,26 +89,50 @@ curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "
 
 切分时会先合并同一 section 内的过小块（`merge_small_chunks`），合并不上的碎片再按长度过滤（`filter_chunks`），避免导航栏等碎片灌水检索。
 
+## 向量库与检索（D7）
+
+切分口径与 D6 一致（`parent_child`：子块 400 字检索，父块整节留作上下文）。向量库用 `sqlite-vec`（表 `chunks` / `parents` / 虚拟表 `vec_chunks`），库文件默认 `data/kb.sqlite3`（已 gitignore）。
+
+embedding 后端由 `EMBEDDING_BACKEND` 选择：
+
+- `local`（默认）：fastembed + ONNX Runtime，模型 `BAAI/bge-small-zh-v1.5`（512 维），首次运行经 hf-mirror 下载约 95MB 到 `data/models/`；免费、可离线（`EMBEDDING_LOCAL_ONLY=1`）
+- `http`：OpenAI 兼容 `/embeddings`（`EMBEDDING_*` 环境变量）。实测 `chatbox-ai/text-embedding-3-small`（1536 维）跑到 1,088 / 11,539 块时 429 `token_quota_exhausted`，opencode-zen 12 个模型全部 403/401，故默认改为 local；http 客户端与测试仍保留作备用/对照
+
+```bash
+# 建库（幂等：内容没变时第二次跑 embedded=0；改了某个块只重嵌那一块；逐批提交可断点续跑）
+.venv\Scripts\python -m scripts.build_index
+
+# 检索实验：词面 vs 向量、top-k 扫描、阈值扫描、source 元数据过滤、子块 vs 父块字符数
+.venv\Scripts\python -m scripts.retrieval_lab
+```
+
+`app/vectorstore.py` 的 `search(conn, query_vec, top_k=8, min_score=None, source=None)`：score = 1 − cosine distance，越大越相似；`source` 在 vec0 的 KNN 内直接过滤（先过滤再选邻居）；`min_score` 在 top-k 之后过滤、不足不回填。D7 实测（11,539 子块）：向量 hit@3 = 5/6，top-1 = 4/6、top-5 = 6/6；应答题 top-1 最低 0.729，无关题 top-1 最高 0.683（React），简单直白无关题只有 0.35–0.48。
+
 ## 目录
 
 ```
 kb-qa/
 ├── app/
-│   ├── main.py          # 服务入口、路由、访问日志中间件
-│   ├── config.py        # 环境变量与提供方配置
-│   ├── llm.py           # 模型调用层（重试、限流、流式）
-│   ├── chunking.py      # 文档切分：fixed / heading / parent_child 三种策略
-│   ├── logging_conf.py  # 日志配置
-│   └── models.py        # pydantic 数据契约
+│   ├── main.py             # 服务入口、路由、访问日志中间件
+│   ├── config.py           # 环境变量与提供方配置
+│   ├── llm.py              # 模型调用层（重试、限流、流式）
+│   ├── embeddings.py       # HTTP embedding 客户端（OpenAI 兼容 /embeddings）
+│   ├── local_embeddings.py # 本地 embedding：fastembed + ONNX（bge-small-zh-v1.5）
+│   ├── embedding_backend.py# 按 EMBEDDING_BACKEND 选 local / http
+│   ├── vectorstore.py      # sqlite-vec：build_index / search / parent_text
+│   ├── chunking.py         # 文档切分：fixed / heading / parent_child 三种策略
+│   ├── structured.py       # 结构化输出闭环（schema + 校验 + 回喂修复）
+│   ├── logging_conf.py     # 日志配置
+│   └── models.py           # pydantic 数据契约
 ├── scripts/
-│   └── chunk_lab.py     # 切分策略对比实验
+│   ├── chunk_lab.py        # 切分策略对比实验
+│   ├── build_index.py      # D7：embedding + sqlite-vec 建库（幂等）
+│   └── retrieval_lab.py    # D7：检索对比实验
 ├── tests/
-│   ├── test_health.py
-│   ├── test_echo.py
-│   ├── test_chat_api.py
-│   ├── test_config.py
-│   ├── test_llm.py
-│   └── test_chunking.py
+│   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
+│   ├── test_llm.py / test_structured.py / test_chunking.py
+│   └── test_embeddings.py / test_vectorstore.py
+├── data/                  # 本地向量库与模型缓存，不进 git（data/kb.sqlite3、data/models/）
 ├── requirements.txt
-└── .venv/            # 虚拟环境，不进 git
+└── .venv/                 # 虚拟环境，不进 git
 ```
