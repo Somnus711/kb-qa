@@ -120,6 +120,28 @@ def test_answer_question_returns_only_cited_blocks(monkeypatch):
     assert len(res.blocks) == 1 and not res.blocks[0].expanded
 
 
+def test_answer_question_passes_source_to_search(monkeypatch):
+    hit = _hit("c1", None, "response_model 用来做响应过滤与校验。", source="fastapi")
+    seen = {}
+
+    def fake_search(conn, qvec, **kw):
+        seen.update(kw)
+        return [hit]
+
+    monkeypatch.setattr(rag, "search", fake_search)
+    llm = FakeLLM(["response_model 用于过滤输出并校验字段 [1]。"])
+    res = asyncio.run(
+        answer_question(
+            "response_model 做什么", conn=None, embedder=FakeEmbedder(), llm=llm,
+            use_rerank=False, source="fastapi",
+        )
+    )
+    assert seen.get("source") == "fastapi"
+    assert seen.get("top_k") == 8 and seen.get("min_score") == 0.70
+    assert not res.refused and res.citation_ok
+    assert res.citations[0]["source"] == "fastapi" and res.attempts == 1
+
+
 def test_generate_repairs_missing_citation():
     block = ContextBlock(1, _hit("c1", None, "正文"), "正文", False)
     llm = FakeLLM(["没有引用。", "补上引用 [1]。"])

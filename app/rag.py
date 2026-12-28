@@ -301,6 +301,7 @@ async def answer_question(
     llm: LLMClient,
     top_k: int = 8,
     min_score: float | None = 0.70,
+    source: str | None = None,
     use_rerank: bool = True,
     rerank_top_n: int = 5,
     max_chars: int = 6000,
@@ -314,7 +315,7 @@ async def answer_question(
 
     t = time.perf_counter()
     qvec = (await embedder.embed([question]))[0]
-    hits = search(conn, qvec, top_k=top_k, min_score=min_score)
+    hits = search(conn, qvec, top_k=top_k, min_score=min_score, source=source)
     stage["retrieve"] = round((time.perf_counter() - t) * 1000, 1)
 
     if not hits:

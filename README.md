@@ -119,6 +119,7 @@ embedding 后端由 `EMBEDDING_BACKEND` 选择：
 - **限定上下文 + 要求引用**：system prompt 规定只用【资料】、每条事实性陈述标 `[n]`、资料不足只输出 `资料中没有找到相关内容`
 - **引用校验**：`verify_citations` 检查编号越界 / 漏标引用，不合格把原回答与错误回喂让它重写（默认最多 1 次）；`citations` 只返回回答里真正引用到的块（source / section / snippet / score / chunk_id / parent_id）
 - **拒答两层**：检索 0 条命中（默认 `min_score=0.70`）→ 不调用 LLM 直接拒答；过了检索但资料答不了 → 模型按规则拒答。`RAGResult.refusal_reason` 记 `no_retrieval_hit` / `no_context_budget` / `model_refused`
+- **限定语料**：`answer_question(..., source="fastapi")` 把 `source` 透传给 `search`，只在指定来源的块里检索（默认 `None` = 全库）
 
 ```bash
 # 全部：rerank 对比 + 3 题端到端 + 4 道拒答题（5 次 LLM 答题 + 6 次重排，实测约 1–2 分钟）
