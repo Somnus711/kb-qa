@@ -110,6 +110,26 @@ embedding 后端由 `EMBEDDING_BACKEND` 选择：
 
 `search_diverse(conn, query_vec, top_k=8, min_score=None, source=None, max_per_parent=1)` 按父块去重：先取 `top_k * 4` 个候选，同一父块最多保留 `max_per_parent` 条分数最高的，再去重截到 `top_k`，避免同一节的多个子块占满 top-k。
 
+## 生成、引用与拒答（D8）
+
+`app/rag.py` 把「检索 → 重排 → 拼上下文 → 带引用回答 → 引用校验 / 拒答」串成 `answer_question(...)`：
+
+- **rerank**：`llm_rerank` 让模型给候选打 0–10 分并排序（`structured_call` + 校验，失败降级回原顺序）；之后只取前 `rerank_top_n=5` 条
+- **上下文拼装**：`build_context` 给每块编号 `[n]`；父块整节 ≤ `per_block_max=2500` 字就用父块，否则退回命中的子块；同一父块只出现一次；总预算 `max_chars=6000`
+- **限定上下文 + 要求引用**：system prompt 规定只用【资料】、每条事实性陈述标 `[n]`、资料不足只输出 `资料中没有找到相关内容`
+- **引用校验**：`verify_citations` 检查编号越界 / 漏标引用，不合格把原回答与错误回喂让它重写（默认最多 1 次）；`citations` 只返回回答里真正引用到的块（source / section / snippet / score / chunk_id / parent_id）
+- **拒答两层**：检索 0 条命中（默认 `min_score=0.70`）→ 不调用 LLM 直接拒答；过了检索但资料答不了 → 模型按规则拒答。`RAGResult.refusal_reason` 记 `no_retrieval_hit` / `no_context_budget` / `model_refused`
+
+```bash
+# 全部：rerank 对比 + 3 题端到端 + 4 道拒答题（5 次 LLM 答题 + 6 次重排，实测约 1–2 分钟）
+.venv\Scripts\python -m scripts.ask_lab
+
+# 只跑 rerank 对比（便宜，约 30 秒）
+.venv\Scripts\python -m scripts.ask_lab rerank
+```
+
+D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_model 过滤」那题的真锚点从第 5 名提到第 1，hit@3 4/6 → 5/6（hit@1 仍 4/6，平均多花约 2.5s）；3 道应答题全部带合法引用（引用检查 3/3、snippet 原文核对 3/3）；拒答：天气 / Kubernetes 在检索门被挡（0 次 LLM 调用，<50ms），「rebase 默认合并策略」「rebase 与 merge 谁快」检索过线但资料无答案，模型均拒答（2/2）。
+
 ## 目录
 
 ```
@@ -122,6 +142,7 @@ kb-qa/
 │   ├── local_embeddings.py # 本地 embedding：fastembed + ONNX（bge-small-zh-v1.5）
 │   ├── embedding_backend.py# 按 EMBEDDING_BACKEND 选 local / http
 │   ├── vectorstore.py      # sqlite-vec：build_index / search / search_diverse / parent_text
+│   ├── rag.py              # D8：rerank / 上下文拼装 / 带引用回答 / 引用校验 / 拒答
 │   ├── chunking.py         # 文档切分：fixed / heading / parent_child 三种策略
 │   ├── structured.py       # 结构化输出闭环（schema + 校验 + 回喂修复）
 │   ├── logging_conf.py     # 日志配置
@@ -129,11 +150,13 @@ kb-qa/
 ├── scripts/
 │   ├── chunk_lab.py        # 切分策略对比实验
 │   ├── build_index.py      # D7：embedding + sqlite-vec 建库（幂等）
-│   └── retrieval_lab.py    # D7：检索对比实验
+│   ├── retrieval_lab.py    # D7：检索对比实验
+│   └── ask_lab.py          # D8：rerank + 引用 + 拒答实验
 ├── tests/
 │   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
 │   ├── test_llm.py / test_structured.py / test_chunking.py
-│   └── test_embeddings.py / test_vectorstore.py
+│   ├── test_embeddings.py / test_vectorstore.py
+│   └── test_rag.py
 ├── data/                  # 本地向量库与模型缓存，不进 git（data/kb.sqlite3、data/models/）
 ├── requirements.txt
 └── .venv/                 # 虚拟环境，不进 git
