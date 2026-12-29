@@ -71,6 +71,29 @@ curl -X POST http://127.0.0.1:8000/chat -H "Content-Type: application/json" -d "
 
 `POST /chat/stream` 接受同样的请求体，以 SSE 返回流式增量；未知 `provider` 返回 `400`，缺少对应提供方配置返回 `500`。
 
+### `POST /ask`
+
+RAG 问答：问题 → embedding → 向量检索 → LLM 重排 → 拼上下文 → 带引用回答（或拒答）。
+
+请求体：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `question` | string | 是 | 问题，1–500 字 |
+| `top_k` | int | 否 | 向量召回条数（重排前），1–20，默认 8 |
+| `source` | string | 否 | 限定语料：`fastapi` / `progit` / `python`；不传 = 全库 |
+
+响应体：`question`、`answer`、`citations[]`（`index` / `source` / `section` / `snippet` / `score` / `chunk_id` / `parent_id`）、`refused`、`refusal_reason`（`no_retrieval_hit` / `no_context_budget` / `model_refused`）、`citation_ok`、`attempts`、`model`、`elapsed_ms`、`stage_ms`（`retrieve` / `rerank` / `context` / `generate`）。
+
+```bash
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"question\":\"FastAPI 的 response_model 有什么作用？\"}"
+
+# 限定只在 FastAPI 文档里检索
+curl -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"question\":\"response_model 有什么作用？\",\"source\":\"fastapi\"}"
+```
+
+状态码：`422` 入参不合法（空问题、`top_k` 越界）；`503` 向量库文件不存在（先跑 `scripts.build_index`）；上游模型错误透传（`429` 限流 / 其它 `502`）。
+
 ## 跑测试
 
 ```bash
@@ -131,6 +154,14 @@ embedding 后端由 `EMBEDDING_BACKEND` 选择：
 
 D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_model 过滤」那题的真锚点从第 5 名提到第 1，hit@3 4/6 → 5/6（hit@1 仍 4/6，平均多花约 2.5s）；3 道应答题全部带合法引用（引用检查 3/3、snippet 原文核对 3/3）；拒答：天气 / Kubernetes 在检索门被挡（0 次 LLM 调用，<50ms），「rebase 默认合并策略」「rebase 与 merge 谁快」检索过线但资料无答案，模型均拒答（2/2）。
 
+## 项目 A v1：`POST /ask` 与 bad case 归因（D9）
+
+- `POST /ask` 把 D8 的 `answer_question` 接到 HTTP：`app/main.py` 新增 `get_rag_conn`（`KB_DB_PATH` 或 `data/kb.sqlite3`，`check_same_thread=False` 复用连接）与 `get_embedder`（懒加载本地 bge 模型）；`AskIn / CitationOut / AskOut` 在 `app/models.py`。
+- 端到端实测（uvicorn 127.0.0.1:8000）：response_model 那题答出 529 字 + 3 条带编号引用、`citation_ok=true`、`attempts=1`、约 7.3 秒（retrieve 46.5 / rerank 3390.7 / generate 3861.1ms）；`source=fastapi` 下问 git 问题被检索门拒答（`no_retrieval_hit`，42.6ms，0 次 LLM 调用）；`红烧肉怎么做？` 同样在检索门拒答（48.2ms）；空问题返回 `422`。
+- `scripts/badcase_lab.py` 对运行中的 `/ask` 跑 10 条手工探针，结果落 `data/bad_cases.json`：4 条符合预期（Q3、Q6 答对，Q9、Q10 正确拒答），6 条不符合预期。实际分布：答 2 条（Q3、Q6）、检索门拒答 5 条（Q1、Q4、Q5、Q8、Q10）、模型拒答 3 条（Q2、Q7、Q9）。
+- **归因（6 条不符）**：① 阈值过严挡住真块 2 条——Q4 真块「查询参数和字符串校验 > 在 `q` 的 `Annotated` 中添加 `Query`」0.657 分排第 5、Q5「Pro Git 谁写的」真块 0.575 分排第 1，都低于 `min_score=0.70`；② 召回失败（真块 top-50 都没进）3 条——Q1 换词「敏感字段藏起来」top-1 被 git 凭证存储（0.623）抢走，Q2 含三参数示例的 3.6 节没有召回（top-1 是 7.13「替换」节 0.741，父块 5432 字超 `per_block_max=2500` 后退回子块，只讲 `--onto` 一个参数的来历），Q7 的「变基 vs. 合并」节（691 字）没召回（top-8 被 9.1「客户端」节占满，top-1 0.752，`search_diverse` 也救不回）；③ 语料缺口 1 条——Q8「Python 里 with 语句怎么用」在 python.md 里没有对应章节（`with 语句` / `上下文管理器` 0 命中），题目本身应换。Q2、Q7 都过了阈值但上下文没有答案 → **一个全局阈值分不清「分数高但没答案」和「分数低但有答案」**。
+- 已知未做（留给 v2 / D11–D13）：`/ask/stream` 流式、阈值扫描 / 关键词+向量混合召回 / 换 embedding 的指标对比、20 条评测集与 RAGAS 指标。
+
 ## 目录
 
 ```
@@ -147,17 +178,19 @@ kb-qa/
 │   ├── chunking.py         # 文档切分：fixed / heading / parent_child 三种策略
 │   ├── structured.py       # 结构化输出闭环（schema + 校验 + 回喂修复）
 │   ├── logging_conf.py     # 日志配置
-│   └── models.py           # pydantic 数据契约
+│   └── models.py           # pydantic 数据契约（D9 新增 AskIn / CitationOut / AskOut）
 ├── scripts/
 │   ├── chunk_lab.py        # 切分策略对比实验
 │   ├── build_index.py      # D7：embedding + sqlite-vec 建库（幂等）
 │   ├── retrieval_lab.py    # D7：检索对比实验
-│   └── ask_lab.py          # D8：rerank + 引用 + 拒答实验
+│   ├── ask_lab.py          # D8：rerank + 引用 + 拒答实验
+│   └── badcase_lab.py      # D9：对运行中的 /ask 跑 10 条手工 bad case 探针
 ├── tests/
 │   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
 │   ├── test_llm.py / test_structured.py / test_chunking.py
 │   ├── test_embeddings.py / test_vectorstore.py
-│   └── test_rag.py
+│   ├── test_rag.py
+│   └── test_ask_api.py     # D9：POST /ask 接口测试（6 例）
 ├── data/                  # 本地向量库与模型缓存，不进 git（data/kb.sqlite3、data/models/）
 ├── requirements.txt
 └── .venv/                 # 虚拟环境，不进 git

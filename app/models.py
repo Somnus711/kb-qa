@@ -66,3 +66,47 @@ class ChatOut(BaseModel):
 
     reply: str = Field(description="模型回复正文")
     model: str = Field(description="实际使用的模型名")
+
+
+class AskIn(BaseModel):
+    """RAG 问答请求体。"""
+
+    question: str = Field(min_length=1, max_length=500, description="用户问题")
+    top_k: int = Field(default=8, ge=1, le=20, description="向量召回条数（重排前）")
+    source: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=32,
+        description="限定语料来源：fastapi / progit / python；不传则全库检索",
+    )
+
+
+class CitationOut(BaseModel):
+    """一条引用：回答里 [index] 对应的那块资料。"""
+
+    index: int = Field(description="回答里的引用编号 [n]")
+    source: str = Field(description="语料来源")
+    section: str = Field(description="章节路径")
+    snippet: str = Field(description="所用资料正文的前 160 字")
+    score: float = Field(description="向量相似度分数（0–1）")
+    chunk_id: str = Field(description="命中的子块 id")
+    parent_id: str | None = Field(default=None, description="所属父块 id；没有父块时为 null")
+
+
+class AskOut(BaseModel):
+    """RAG 问答响应体。"""
+
+    question: str = Field(description="原始问题")
+    answer: str = Field(description="回答正文；拒答时为固定拒答句")
+    citations: list[CitationOut] = Field(description="回答里真正引用到的资料块")
+    refused: bool = Field(description="是否拒答")
+    refusal_reason: str | None = Field(
+        default=None, description="no_retrieval_hit / no_context_budget / model_refused"
+    )
+    citation_ok: bool = Field(description="引用校验是否通过")
+    attempts: int = Field(description="生成尝试次数（含引用不合格后的重写）")
+    model: str = Field(description="实际使用的模型名")
+    elapsed_ms: float = Field(description="总耗时（毫秒）")
+    stage_ms: dict[str, float] = Field(
+        default_factory=dict, description="各阶段耗时：retrieve / rerank / context / generate"
+    )

@@ -5,13 +5,20 @@
 """
 
 import json
+import os
+from pathlib import Path as FsPath
 
 from fastapi import FastAPI, HTTPException, Path
 from fastapi.responses import StreamingResponse
 
-from app.config import ProviderConfig, Settings, UnknownProviderError
+from app.config import ROOT, ProviderConfig, Settings, UnknownProviderError
+from app.embedding_backend import create_embedder
+from app.embeddings import EmbeddingConfigError
 from app.llm import LLMCallError, LLMClient, LLMConfigError
-from app.models import ChatIn, ChatOut, EchoOut, HealthOut
+from app.local_embeddings import LocalEmbeddingError
+from app.models import AskIn, AskOut, ChatIn, ChatOut, EchoOut, HealthOut
+from app.rag import answer_question
+from app.vectorstore import connect
 
 from app.logging_conf import configure_logging
 
@@ -144,3 +151,61 @@ async def chat_stream(body: ChatIn) -> StreamingResponse:
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+_rag_conn = None
+_embedder = None
+
+
+def get_rag_conn():
+    """向量库连接：第一次用时打开并常驻（只读检索，单连接复用）。"""
+    global _rag_conn
+    if _rag_conn is None:
+        db_path = os.getenv("KB_DB_PATH") or str(ROOT / "data" / "kb.sqlite3")
+        if not FsPath(db_path).exists():
+            raise HTTPException(
+                status_code=503, detail=f"向量库不存在：{db_path}，先运行 scripts.build_index"
+            )
+        _rag_conn = connect(db_path, check_same_thread=False)
+    return _rag_conn
+
+
+def get_embedder():
+    """embedding 后端：第一次用时加载本地模型（约 95MB ONNX，首次加载要几秒）。"""
+    global _embedder
+    if _embedder is None:
+        _embedder = create_embedder()
+    return _embedder
+
+
+@app.post("/ask", response_model=AskOut)
+async def ask(body: AskIn) -> AskOut:
+    """RAG 问答：检索 → 重排 → 拼上下文 → 带引用回答（或拒答）。"""
+    client = _resolve_client(None, None)
+    try:
+        conn = get_rag_conn()
+        embedder = get_embedder()
+        res = await answer_question(
+            body.question,
+            conn=conn,
+            embedder=embedder,
+            llm=client,
+            top_k=body.top_k,
+            source=body.source,
+        )
+    except LLMCallError as exc:
+        raise HTTPException(status_code=exc.status or 502, detail=str(exc)) from exc
+    except (EmbeddingConfigError, LocalEmbeddingError) as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return AskOut(
+        question=res.question,
+        answer=res.answer,
+        citations=res.citations,
+        refused=res.refused,
+        refusal_reason=res.refusal_reason,
+        citation_ok=res.citation_ok,
+        attempts=res.attempts,
+        model=client.model,
+        elapsed_ms=res.elapsed_ms,
+        stage_ms=res.stage_ms,
+    )

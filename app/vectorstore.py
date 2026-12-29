@@ -45,9 +45,12 @@ class IndexStats:
     removed: int = 0
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
-    """打开库并加载 sqlite-vec 扩展（扩展加载开关用完立即关回去）。"""
-    conn = sqlite3.connect(str(path))
+def connect(path: str | Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """打开库并加载 sqlite-vec 扩展（扩展加载开关用完立即关回去）。
+
+    check_same_thread=False 供服务端复用一条连接：请求可能落在不同线程上。
+    """
+    conn = sqlite3.connect(str(path), check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.enable_load_extension(True)
     try:
