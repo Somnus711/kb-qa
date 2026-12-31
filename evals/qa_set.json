@@ -1,0 +1,412 @@
+[
+  {
+    "id": "E01",
+    "question": "FastAPI 里怎么用 Query 给查询参数加长度限制？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "hard",
+    "tags": ["D9#4", "换词", "阈值风险"],
+    "gold_answer": "先 `from fastapi import Query`，再把查询参数写成 `q: Annotated[str | None, Query(max_length=50)] = None`：在 `Annotated` 中添加 `Query`，并把 `max_length` 设为 50 来给字符串参数加最大长度限制。",
+    "key_points": [
+      "用 `Annotated` 给查询参数添加 `Query`",
+      "`Query(max_length=50)` 设置最大长度",
+      "示例 `q: Annotated[str | None, Query(max_length=50)] = None`"
+    ],
+    "evidence": [
+      {"chunk_id": "fastapi#p00111c001", "quote": "q: Annotated[str | None, Query(max_length=50)] = None"},
+      {"chunk_id": "fastapi#p00111c000", "quote": "在 `Annotated` 中添加 `Query`，并把参数 `max_length` 设为 `50`"}
+    ],
+    "origin": "D9#4",
+    "notes": "D9：真块 0.657 排第 5，被 0.70 阈值挡掉；预期答，实际拒答 no_retrieval_hit。"
+  },
+  {
+    "id": "E02",
+    "question": "FastAPI 怎么把返回的敏感字段藏起来？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "hard",
+    "tags": ["D9#1", "同义改写", "语义鸿沟"],
+    "gold_answer": "用路径操作装饰器的 `response_model` 参数定义响应模型：响应模型只声明可以公开的字段（示例里输入是带 `password` 的 `UserIn`，返回类型/响应模型是 `BaseUser`），FastAPI 会把输出数据转换并过滤成该类型声明的字段，未声明的字段不会出现在响应里。",
+    "key_points": [
+      "用 `response_model` 定义响应模型",
+      "响应模型只声明可公开字段（如输入 `UserIn` 含 password，输出用 `BaseUser`）",
+      "FastAPI 过滤掉响应模型未声明的字段"
+    ],
+    "evidence": [
+      {"chunk_id": "fastapi#p00219c000", "quote": "使用*路径操作装饰器*的 `response_model` 参数来定义响应模型，尤其是确保私有数据被过滤掉。"},
+      {"chunk_id": "fastapi#p00204c001", "quote": "async def create_user(user: UserIn) -> BaseUser:"},
+      {"chunk_id": "fastapi#p00204c000", "quote": "响应也只会包含响应模型中声明的字段"}
+    ],
+    "origin": "D9#1",
+    "notes": "D9：真块「响应模型 > 总结」不在 top-50；预期答，实际拒答 no_retrieval_hit。"
+  },
+  {
+    "id": "E03",
+    "question": "FastAPI 里怎么返回 404 错误？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "easy",
+    "tags": ["新题", "代码写法"],
+    "gold_answer": "在接口函数里判断，找不到时 `raise HTTPException(status_code=404, detail=\"Item not found\")`；`HTTPException` 从 `fastapi` 导入（`from fastapi import FastAPI, HTTPException`）。",
+    "key_points": [
+      "`raise HTTPException(...)`",
+      "`status_code=404`",
+      "`detail` 写错误信息，且从 `fastapi` 导入 `HTTPException`"
+    ],
+    "evidence": [
+      {"chunk_id": "fastapi#p00229c001", "quote": "raise HTTPException(status_code=404, detail=\"Item not found\")"},
+      {"chunk_id": "fastapi#p00228c000", "quote": "from fastapi import FastAPI, HTTPException"}
+    ],
+    "origin": "new",
+    "notes": "新题：异常处理是 FastAPI 面试常见基础题。"
+  },
+  {
+    "id": "E04",
+    "question": "FastAPI 的 Depends 依赖注入怎么用？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "medium",
+    "tags": ["新题", "依赖注入"],
+    "gold_answer": "先写一个依赖函数（示例里的 `common_parameters`），再在路径操作函数的参数上用 `Annotated[类型, Depends(依赖函数)]` 声明依赖，例如 `commons: Annotated[dict, Depends(common_parameters)]`；FastAPI 会调用这个依赖并把返回值注入参数。同一个依赖可以复用到多个接口（示例里 `/items/` 和 `/users/` 都用它）。",
+    "key_points": [
+      "写依赖函数 `common_parameters`",
+      "参数用 `Annotated[..., Depends(common_parameters)]` 声明",
+      "FastAPI 调用依赖并把返回值注入参数",
+      "同一依赖可复用到多个接口"
+    ],
+    "evidence": [
+      {"chunk_id": "fastapi#p00251c001", "quote": "async def common_parameters(q: str | None = None, skip: int = 0, limit: int = 100):"},
+      {"chunk_id": "fastapi#p00251c001", "quote": "async def read_items(commons: Annotated[dict, Depends(common_parameters)]):"},
+      {"chunk_id": "fastapi#p00251c002", "quote": "async def read_users(commons: Annotated[dict, Depends(common_parameters)]):"}
+    ],
+    "origin": "new",
+    "notes": "新题：依赖注入是 FastAPI 的核心特性之一。"
+  },
+  {
+    "id": "E05",
+    "question": "FastAPI 的 lifespan 是怎么用的？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "concept",
+    "difficulty": "medium",
+    "tags": ["新题", "生命周期"],
+    "gold_answer": "用 `FastAPI` 应用的 `lifespan` 参数配一个上下文管理器来定义启动和关闭的逻辑：用 `@asynccontextmanager` 写 `async def lifespan(app: FastAPI)`，在 `yield` 之前做启动时的事（示例里加载 ML 模型），`yield` 之后做关闭时的清理（卸载模型、释放资源）。",
+    "key_points": [
+      "用 `FastAPI` 应用的 `lifespan` 参数 + 上下文管理器",
+      "`@asynccontextmanager` 定义 `async def lifespan(app: FastAPI)`",
+      "`yield` 之前是启动逻辑（加载模型等）",
+      "`yield` 之后是关闭/清理逻辑"
+    ],
+    "evidence": [
+      {"chunk_id": "fastapi#p00971c000", "quote": "你可以使用 `FastAPI` 应用的 `lifespan` 参数和一个“上下文管理器”"},
+      {"chunk_id": "fastapi#p00971c001", "quote": "async def lifespan(app: FastAPI):"},
+      {"chunk_id": "fastapi#p00971c001", "quote": "# Clean up the ML models and release the resources"}
+    ],
+    "origin": "new",
+    "notes": "新题：与项目里 get_embedder 懒加载/应用生命周期相关。"
+  },
+  {
+    "id": "E06",
+    "question": "Pro Git 这本书是谁写的？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "single_fact",
+    "difficulty": "easy",
+    "tags": ["D9#5", "英文原文", "阈值风险"],
+    "gold_answer": "Scott Chacon 和 Ben Straub（原文：written by Scott Chacon and Ben Straub）。",
+    "key_points": ["Scott Chacon", "Ben Straub"],
+    "evidence": [
+      {"chunk_id": "progit#p00002c001", "quote": "written by Scott Chacon and Ben Straub"}
+    ],
+    "origin": "D9#5",
+    "notes": "D9：真块 0.575 排第 1，被 0.70 阈值挡掉；预期答，实际拒答 no_retrieval_hit。"
+  },
+  {
+    "id": "E07",
+    "question": "git rebase --onto 的三个参数分别是什么？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "command",
+    "difficulty": "hard",
+    "tags": ["D9#2", "参数语义", "长父块回退"],
+    "gold_answer": "以 `git rebase --onto master server client` 为例：选中在 `client` 分支里但不在 `server` 分支里的修改（C8、C9），将它们在 `master` 分支上重放。三个参数依次是：`master` 新的基底（重放到哪），`server` 上游/旧基底（排除已在它里面的提交），`client` 要变基的分支。",
+    "key_points": [
+      "示例 `git rebase --onto master server client`",
+      "取 `client` 里但不在 `server` 里的提交（C8、C9）",
+      "在 `master` 上重放",
+      "`master`=新基底，`server`=上游（旧基底），`client`=要变基的分支"
+    ],
+    "evidence": [
+      {"chunk_id": "progit#p00122c001", "quote": "选中在 `client` 分支里但不在 `server` 分支里的修改（即 `C8` 和 `C9`），将它们在 `master` 分支上重放"},
+      {"chunk_id": "progit#p00122c001", "quote": "git rebase --onto master server client"}
+    ],
+    "origin": "D9#2",
+    "notes": "D9：top-1 0.741 是「7.13 替换」；父块 5432>2500 退回子块只讲了一个参数，三参数示例在 3.6 变基未被 top-50 召回；预期答，实际 model_refused。"
+  },
+  {
+    "id": "E08",
+    "question": "git merge 和 git rebase 有什么区别？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "comparison",
+    "difficulty": "hard",
+    "tags": ["D9#7", "概念对比", "章节被挤占"],
+    "gold_answer": "书里的回答落在「怎么看提交历史」：一种观点认为提交历史是记录实际发生过什么，不能乱改，合并产生的痕迹应保留；另一种观点认为提交历史是项目过程中发生的事，可以用 `rebase`（和 `filter-branch`）把历史整理成方便后来读者阅读的样子。",
+    "key_points": [
+      "两种观点：历史是实际发生过的记录 vs 项目过程中的事",
+      "合并：保留真实发生过的历史/合并痕迹，不篡改历史",
+      "变基：用 `rebase` 重写、整理提交历史，使其更方便后来者阅读"
+    ],
+    "evidence": [
+      {"chunk_id": "progit#p00125c000", "quote": "有一种观点认为，仓库的提交历史即是 **记录实际发生过什么**"},
+      {"chunk_id": "progit#p00125c000", "quote": "持这一观点的人会使用 `rebase` 及 `filter-branch` 等工具来编写故事，怎么方便后来的读者就怎么写"}
+    ],
+    "origin": "D9#7",
+    "notes": "D9：真块「变基 vs. 合并」p00125（691 字）不在 top-50，top-8 被「9.1 作为客户端的 Git」占 4 席；预期答，实际 model_refused。"
+  },
+  {
+    "id": "E09",
+    "question": "git 怎么修改最近一次提交的说明？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "easy",
+    "tags": ["D9#6", "已通过"],
+    "gold_answer": "运行 `git commit --amend`：在启动的文本编辑器里编辑上一次的提交信息，保存后覆盖原来的提交信息。如果自上次提交以来没有改动，快照保持不变，改的只是提交信息。",
+    "key_points": ["`git commit --amend`", "编辑并保存新提交信息，覆盖原提交信息", "没有新改动时快照不变，只改提交信息"],
+    "evidence": [
+      {"chunk_id": "progit#p00065c000", "quote": "git commit --amend"},
+      {"chunk_id": "progit#p00065c000", "quote": "快照会保持不变，而你所修改的只是提交信息"}
+    ],
+    "origin": "D9#6",
+    "notes": "D9：答对（引用「7.6 修改最后一次提交」「2.4 撤消操作」，5932ms）。"
+  },
+  {
+    "id": "E10",
+    "question": "git stash 怎么用？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "medium",
+    "tags": ["新题", "命令链"],
+    "gold_answer": "现在不想提交修改但需要切换分支时，运行 `git stash`（或 `git stash push`）把修改推送到栈上，工作目录就干净了；用 `git stash list` 查看所有贮藏；用 `git stash apply` 重新应用刚才的贮藏（也可以指定 `stash@{2}` 这样的名字应用更旧的贮藏）。",
+    "key_points": [
+      "`git stash` 或 `git stash push` 把修改保存到栈上，工作目录变干净",
+      "`git stash list` 查看贮藏列表",
+      "`git stash apply` 重新应用贮藏（可指定 stash@{n}）"
+    ],
+    "evidence": [
+      {"chunk_id": "progit#p00307c002", "quote": "将新的贮藏推送到栈上，运行 `git stash` 或 `git stash push`"},
+      {"chunk_id": "progit#p00307c003", "quote": "要查看贮藏的东西，可以使用 `git stash list`"},
+      {"chunk_id": "progit#p00307c004", "quote": "将你刚刚贮藏的工作重新应用：`git stash apply`"}
+    ],
+    "origin": "new",
+    "notes": "新题：7.3 贮藏与清理。"
+  },
+  {
+    "id": "E11",
+    "question": "git reset --soft 和 --hard 有什么区别？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "comparison",
+    "difficulty": "medium",
+    "tags": ["新题", "三棵树"],
+    "gold_answer": "reset 会按顺序重写三棵树：先移动 HEAD 分支的指向（指定 `--soft` 就到此停止，不改索引和工作目录）；再让索引看起来像 HEAD（未指定 `--hard` 就到此停止）；`--hard` 会继续让工作目录也看起来像索引，所以工作目录的改动会被覆盖。",
+    "key_points": [
+      "reset 的顺序：HEAD 分支指向 → 索引 → 工作目录",
+      "`--soft`：只移动 HEAD 就停止，索引和工作目录不变",
+      "`--hard`：三步全做，工作目录也变成索引的样子（会覆盖工作目录改动）"
+    ],
+    "evidence": [
+      {"chunk_id": "progit#p00349c000", "quote": "若指定了 `--soft`，则到此停止"},
+      {"chunk_id": "progit#p00349c000", "quote": "若未指定 `--hard`，则到此停止"},
+      {"chunk_id": "progit#p00346c001", "quote": "而不会改变索引和工作目录"}
+    ],
+    "origin": "new",
+    "notes": "新题：7.7 重置揭密（回顾）。"
+  },
+  {
+    "id": "E12",
+    "question": "Python 的列表推导式和生成器表达式有什么区别？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "comparison",
+    "difficulty": "medium",
+    "tags": ["D9#3", "已通过"],
+    "gold_answer": "两者语法类似：列表推导式用方括号，例如 `squares = [x**2 for x in range(10)]`，会生成一个完整的新列表；生成器表达式外层用圆括号而非方括号，是生成器，适合结果马上被外层函数使用的场景，相比等效的列表推导式更节省内存。",
+    "key_points": [
+      "列表推导式用方括号，生成完整列表 `[x**2 for x in range(10)]`",
+      "生成器表达式用圆括号（语法类似列表推导式），是生成器",
+      "生成器表达式更节省内存"
+    ],
+    "evidence": [
+      {"chunk_id": "python#p00036c001", "quote": "squares = [x**2 for x in range(10)]"},
+      {"chunk_id": "python#p00100c000", "quote": "所用语法类似列表推导式，但外层为圆括号而非方括号"},
+      {"chunk_id": "python#p00100c000", "quote": "相比等效的列表推导式则更为节省内存"}
+    ],
+    "origin": "D9#3",
+    "notes": "D9：答对（引用「5.1.3 列表推导式」「9.10 生成器表达式」，5497ms）。"
+  },
+  {
+    "id": "E13",
+    "question": "Python 里的 lambda 表达式是什么？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "concept",
+    "difficulty": "easy",
+    "tags": ["新题", "匿名函数"],
+    "gold_answer": "`lambda` 关键字用于创建小巧的匿名函数，比如 `lambda a, b: a+b` 返回两个参数之和；语法上匿名函数只能是单个表达式，语义上只是常规函数定义的语法糖，可以用在任何需要函数对象的地方，比如 `pairs.sort(key=lambda pair: pair[1])`。",
+    "key_points": [
+      "`lambda` 创建小巧的匿名函数（如 `lambda a, b: a+b`）",
+      "匿名函数只能是单个表达式，是常规函数定义的语法糖",
+      "可以作为函数对象使用（如 `sort(key=lambda ...)`）"
+    ],
+    "evidence": [
+      {"chunk_id": "python#p00028c000", "quote": "关键字用于创建小巧的匿名函数"},
+      {"chunk_id": "python#p00028c000", "quote": "在语法上，匿名函数只能是单个表达式"},
+      {"chunk_id": "python#p00028c001", "quote": "pairs.sort(key=lambda pair: pair[1])"}
+    ],
+    "origin": "new",
+    "notes": "新题：4.9.6 Lambda 表达式。"
+  },
+  {
+    "id": "E14",
+    "question": "Python 的类变量和实例变量有什么区别？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "comparison",
+    "difficulty": "medium",
+    "tags": ["新题", "易混概念"],
+    "gold_answer": "类变量定义在类体中，被所有实例共享（如 `kind = 'canine'`）；实例变量通常在 `__init__` 里用 `self.name = name` 赋值，为每个实例独有。如果类变量是列表、字典这类可变对象，所有实例会共享同一个对象，容易出问题。",
+    "key_points": [
+      "类变量被所有实例所共享（如 `kind = 'canine'`）",
+      "实例变量在 `__init__` 里用 `self.xxx` 赋值，每个实例独有",
+      "可变类变量（列表、字典）会被所有实例共享同一个对象"
+    ],
+    "evidence": [
+      {"chunk_id": "python#p00092c001", "quote": "类变量被所有实例所共享"},
+      {"chunk_id": "python#p00092c001", "quote": "实例变量为每个实例所独有"},
+      {"chunk_id": "python#p00092c002", "quote": "所有 *Dog* 实例将共享一个单独的列表"}
+    ],
+    "origin": "new",
+    "notes": "新题：9.3.5 类和实例变量。"
+  },
+  {
+    "id": "E15",
+    "question": "Python 里怎么用 try/except 捕获异常？",
+    "source": null,
+    "expected": "answer",
+    "refuse_kind": null,
+    "category": "how_to",
+    "difficulty": "easy",
+    "tags": ["新题", "异常处理"],
+    "gold_answer": "把可能出错的代码放进 `try` 块，用 `except 异常类型:` 捕获指定异常，例如 `try: x = int(input(...))` 配 `except ValueError:`。`try` 子句没触发异常就跳过 `except`；触发的异常类型和 `except` 后指定的类型匹配就执行 `except` 子句；不匹配则异常继续向外传播。",
+    "key_points": [
+      "用 `try` 包住可能出错的代码",
+      "用 `except ValueError:` 指定要捕获的异常类型",
+      "没触发异常就跳过 `except`；类型匹配才执行 `except` 子句",
+      "类型不匹配的异常不会被这个 except 捕获"
+    ],
+    "evidence": [
+      {"chunk_id": "python#p00075c000", "quote": "except ValueError:"},
+      {"chunk_id": "python#p00075c002", "quote": "关键字后指定的异常相匹配，则会执行 *except 子句*"}
+    ],
+    "origin": "new",
+    "notes": "新题：8.3 异常的处理。"
+  },
+  {
+    "id": "E16",
+    "question": "红烧肉怎么做？",
+    "source": null,
+    "expected": "refuse",
+    "refuse_kind": "out_of_domain",
+    "category": "refusal",
+    "difficulty": "refusal",
+    "tags": ["D9#10", "已通过", "域外"],
+    "gold_answer": null,
+    "key_points": [],
+    "evidence": [],
+    "origin": "D9#10",
+    "notes": "D9：no_retrieval_hit，35ms；正确拒答（检索门，0 次 LLM 调用）。"
+  },
+  {
+    "id": "E17",
+    "question": "FastAPI 应用怎么部署到 Kubernetes？",
+    "source": null,
+    "expected": "refuse",
+    "refuse_kind": "not_in_corpus",
+    "category": "refusal",
+    "difficulty": "refusal",
+    "tags": ["D9#9", "已通过", "域内无答案"],
+    "gold_answer": null,
+    "key_points": [],
+    "evidence": [],
+    "origin": "D9#9",
+    "notes": "D9：过了检索门但资料无答案，model_refused 4962ms；正确拒答。"
+  },
+  {
+    "id": "E18",
+    "question": "Python 里 with 语句怎么用？",
+    "source": null,
+    "expected": "refuse",
+    "refuse_kind": "corpus_gap",
+    "category": "refusal",
+    "difficulty": "refusal",
+    "tags": ["D9#8", "语料缺口", "不得进修复"],
+    "gold_answer": null,
+    "key_points": [],
+    "evidence": [],
+    "absence_keywords": ["with 语句", "上下文管理器"],
+    "absence_scope": "python",
+    "origin": "D9#8",
+    "notes": "D9：python.md 无「with 语句」「上下文管理器」，no_retrieval_hit。属于语料缺口：正确行为是拒答，不应靠改代码或让模型用常识硬答来「修」。"
+  },
+  {
+    "id": "E19",
+    "question": "git 怎么修改最近一次提交的说明？",
+    "source": "fastapi",
+    "expected": "refuse",
+    "refuse_kind": "source_mismatch",
+    "category": "refusal",
+    "difficulty": "refusal",
+    "tags": ["新题", "source 过滤"],
+    "gold_answer": null,
+    "key_points": [],
+    "evidence": [],
+    "origin": "new",
+    "notes": "和 E09 同一个问题，但请求显式限定 source=fastapi；git 内容只在 progit，正确行为是拒答（检索门，no_retrieval_hit）。D10 演示实测 200 拒答约 100ms。"
+  },
+  {
+    "id": "E20",
+    "question": "FastAPI 怎么做接口限流？",
+    "source": null,
+    "expected": "refuse",
+    "refuse_kind": "not_in_corpus",
+    "category": "refusal",
+    "difficulty": "refusal",
+    "tags": ["新题", "域内无答案"],
+    "gold_answer": null,
+    "key_points": [],
+    "evidence": [],
+    "origin": "new",
+    "notes": "语料里没有限流的实现说明（「限流 / rate limiting」只在赞助商 logo 的 alt 文本里出现）；预期拒答，D11 尚未实测。"
+  }
+]

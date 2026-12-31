@@ -162,10 +162,20 @@ D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_mo
 - **归因（6 条不符）**：① 阈值过严挡住真块 2 条——Q4 真块「查询参数和字符串校验 > 在 `q` 的 `Annotated` 中添加 `Query`」0.657 分排第 5、Q5「Pro Git 谁写的」真块 0.575 分排第 1，都低于 `min_score=0.70`；② 召回失败（真块 top-50 都没进）3 条——Q1 换词「敏感字段藏起来」top-1 被 git 凭证存储（0.623）抢走，Q2 含三参数示例的 3.6 节没有召回（top-1 是 7.13「替换」节 0.741，父块 5432 字超 `per_block_max=2500` 后退回子块，只讲 `--onto` 一个参数的来历），Q7 的「变基 vs. 合并」节（691 字）没召回（top-8 被 9.1「客户端」节占满，top-1 0.752，`search_diverse` 也救不回）；③ 语料缺口 1 条——Q8「Python 里 with 语句怎么用」在 python.md 里没有对应章节（`with 语句` / `上下文管理器` 0 命中），题目本身应换。Q2、Q7 都过了阈值但上下文没有答案 → **一个全局阈值分不清「分数高但没答案」和「分数低但有答案」**。
 - 已知未做（留给 v2 / D11–D13）：`/ask/stream` 流式、阈值扫描 / 关键词+向量混合召回 / 换 embedding 的指标对比、20 条评测集与 RAGAS 指标。
 
+## 评估集（D11）
+
+- `evals/qa_set.json`：**20 条问答对 = 15 可答 + 5 拒答**。可答题来源 fastapi 5 / progit 6 / python 4；难度 easy 5 / medium 6 / hard 4；可答类别 how_to 7 / comparison 4 / concept 2 / command 1 / single_fact 1；拒答类型 out_of_domain 1 / not_in_corpus 2 / corpus_gap 1 / source_mismatch 1。10 条继承 D9 实测题（7 可答 + 3 拒答），10 条新题。
+- 每条可答题带 `gold_answer`、`key_points`、`evidence`（`chunk_id` + 原文逐字 `quote`）；拒答题带 `refuse_kind`。设计说明与判分规则见 `evals/README.md`。
+- `scripts/eval_check.py`：结构校验 + 证据回查语料库（37 条 quote 全部在对应 chunk 原文里逐字命中；E18 用 `absence_keywords` 在 python 语料里反向确认缺口）。`tests/test_eval_set.py` 接进 pytest → **79 passed**。
+- 判分：可答题看 `key_points` 覆盖 + 引用是否有效；拒答题看 `refused=true` 且没有编造事实，`no_retrieval_hit` / `model_refused` 两层都算对。这套是 dev 集，D13 调参后的结论要在独立留出集上复核。
+
 ## 目录
 
 ```
 kb-qa/
+├── evals/
+│   ├── qa_set.json         # D11：20 条评测集（15 可答 + 5 拒答，带证据）
+│   └── README.md           # 评测集说明、判分规则、出题纪律
 ├── app/
 │   ├── main.py             # 服务入口、路由、访问日志中间件
 │   ├── config.py           # 环境变量与提供方配置
@@ -184,12 +194,15 @@ kb-qa/
 │   ├── build_index.py      # D7：embedding + sqlite-vec 建库（幂等）
 │   ├── retrieval_lab.py    # D7：检索对比实验
 │   ├── ask_lab.py          # D8：rerank + 引用 + 拒答实验
-│   └── badcase_lab.py      # D9：对运行中的 /ask 跑 10 条手工 bad case 探针
+│   ├── badcase_lab.py      # D9：对运行中的 /ask 跑 10 条手工 bad case 探针
+│   ├── demo_ask.py         # D10：一次发 3 个 /ask 请求（正常问答 + 两条拒答）
+│   └── eval_check.py       # D11：评测集自检（结构 + 证据回查语料库）
 ├── tests/
 │   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
 │   ├── test_llm.py / test_structured.py / test_chunking.py
 │   ├── test_embeddings.py / test_vectorstore.py
 │   ├── test_rag.py
+│   ├── test_eval_set.py    # D11：评测集结构与证据回查（2 例）
 │   └── test_ask_api.py     # D9：POST /ask 接口测试（6 例）
 ├── data/                  # 本地向量库与模型缓存，不进 git（data/kb.sqlite3、data/models/）
 ├── requirements.txt
