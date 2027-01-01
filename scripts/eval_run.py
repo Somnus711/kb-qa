@@ -60,19 +60,29 @@ async def evaluate_one(
     async with sem:
         t0 = time.perf_counter()
         min_score = None if args.min_score is not None and args.min_score < 0 else (args.min_score if args.min_score is not None else 0.70)
-        try:
-            res = await answer_question(
-                item["question"],
-                conn=conn,
-                embedder=embedder,
-                llm=llm,
-                top_k=args.top_k or 8,
-                min_score=min_score,
-                source=item.get("source"),
-                use_rerank=not args.no_rerank,
-            )
-        except Exception as exc:  # noqa: BLE001
-            return {"id": item["id"], "error": f"{type(exc).__name__}: {exc}"}
+        res = None
+        last_exc: Exception | None = None
+        # 整题重试：上游偶发断连不应该把这道题静默踢出分母（D12 实测 E11 就是这么丢的）
+        for attempt in range(args.retries + 1):
+            try:
+                res = await answer_question(
+                    item["question"],
+                    conn=conn,
+                    embedder=embedder,
+                    llm=llm,
+                    top_k=args.top_k or 8,
+                    min_score=min_score,
+                    source=item.get("source"),
+                    use_rerank=not args.no_rerank,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                if attempt < args.retries:
+                    print(f"  [{item['id']}] retry {attempt + 1}/{args.retries}: {type(exc).__name__}", flush=True)
+                    await asyncio.sleep(1.5 * (attempt + 1))
+        if res is None:
+            return {"id": item["id"], "error": f"{type(last_exc).__name__}: {last_exc}"}
 
         contexts = [b.text for b in res.blocks]
         metrics: dict[str, float | None] = {k: None for k in METRIC_NAMES}
@@ -137,7 +147,13 @@ async def evaluate_one(
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     valid = [r for r in rows if "error" not in r]
-    out: dict[str, Any] = {"n_total": len(rows), "n_done": len(valid), "n_error": len(rows) - len(valid)}
+    out: dict[str, Any] = {
+        "n_total": len(rows),
+        "n_done": len(valid),
+        "n_error": len(rows) - len(valid),
+        # 失败题单列：它们会静默缩小每个指标的分母（D12 实测踩过）
+        "error_ids": [r.get("id", "?") for r in rows if "error" in r],
+    }
     metric_summary: dict[str, Any] = {}
     for name in METRIC_NAMES:
         vals = [r["metrics"][name] for r in valid if r["metrics"].get(name) is not None]
@@ -183,6 +199,8 @@ async def main() -> int:
     p.add_argument("--top-k", type=int, default=None)
     p.add_argument("--min-score", type=float, default=None, help="默认 0.70；传负数表示不设阈值")
     p.add_argument("--no-rerank", action="store_true")
+    p.add_argument("--retries", type=int, default=2, help="整题失败重试次数（默认 2）")
+    p.add_argument("--summarize-only", action="store_true", help="不跑题，只用已有 JSONL 重新生成汇总")
     args = p.parse_args()
 
     items = load_eval_set(EVAL_PATH)
@@ -202,6 +220,8 @@ async def main() -> int:
                 done[row["id"]] = row
 
     todo = [i for i in items if args.force or i["id"] not in done or "error" in done.get(i["id"], {})]
+    if args.summarize_only:
+        todo = []
     print(f"题库 {len(items)} 题，已完成跳过 {len(items) - len(todo)} 题，本次要跑 {len(todo)} 题 → {results_path}")
 
     conn = connect(DB_PATH, check_same_thread=False)
