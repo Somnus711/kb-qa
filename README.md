@@ -160,14 +160,38 @@ D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_mo
 - 端到端实测（uvicorn 127.0.0.1:8000）：response_model 那题答出 529 字 + 3 条带编号引用、`citation_ok=true`、`attempts=1`、约 7.3 秒（retrieve 46.5 / rerank 3390.7 / generate 3861.1ms）；`source=fastapi` 下问 git 问题被检索门拒答（`no_retrieval_hit`，42.6ms，0 次 LLM 调用）；`红烧肉怎么做？` 同样在检索门拒答（48.2ms）；空问题返回 `422`。
 - `scripts/badcase_lab.py` 对运行中的 `/ask` 跑 10 条手工探针，结果落 `data/bad_cases.json`：4 条符合预期（Q3、Q6 答对，Q9、Q10 正确拒答），6 条不符合预期。实际分布：答 2 条（Q3、Q6）、检索门拒答 5 条（Q1、Q4、Q5、Q8、Q10）、模型拒答 3 条（Q2、Q7、Q9）。
 - **归因（6 条不符）**：① 阈值过严挡住真块 2 条——Q4 真块「查询参数和字符串校验 > 在 `q` 的 `Annotated` 中添加 `Query`」0.657 分排第 5、Q5「Pro Git 谁写的」真块 0.575 分排第 1，都低于 `min_score=0.70`；② 召回失败（真块 top-50 都没进）3 条——Q1 换词「敏感字段藏起来」top-1 被 git 凭证存储（0.623）抢走，Q2 含三参数示例的 3.6 节没有召回（top-1 是 7.13「替换」节 0.741，父块 5432 字超 `per_block_max=2500` 后退回子块，只讲 `--onto` 一个参数的来历），Q7 的「变基 vs. 合并」节（691 字）没召回（top-8 被 9.1「客户端」节占满，top-1 0.752，`search_diverse` 也救不回）；③ 语料缺口 1 条——Q8「Python 里 with 语句怎么用」在 python.md 里没有对应章节（`with 语句` / `上下文管理器` 0 命中），题目本身应换。Q2、Q7 都过了阈值但上下文没有答案 → **一个全局阈值分不清「分数高但没答案」和「分数低但有答案」**。
-- 已知未做（留给 v2 / D11–D13）：`/ask/stream` 流式、阈值扫描 / 关键词+向量混合召回 / 换 embedding 的指标对比、20 条评测集与 RAGAS 指标。
+- 已知未做（留给 v2 / D13）：`/ask/stream` 流式、阈值扫描 / 关键词+向量混合召回 / 换 embedding 的指标对比（20 条评测集与 RAGAS 基线已在 D11/D12 落地）。
 
 ## 评估集（D11）
 
 - `evals/qa_set.json`：**20 条问答对 = 15 可答 + 5 拒答**。可答题来源 fastapi 5 / progit 6 / python 4；难度 easy 5 / medium 6 / hard 4；可答类别 how_to 7 / comparison 4 / concept 2 / command 1 / single_fact 1；拒答类型 out_of_domain 1 / not_in_corpus 2 / corpus_gap 1 / source_mismatch 1。10 条继承 D9 实测题（7 可答 + 3 拒答），10 条新题。
 - 每条可答题带 `gold_answer`、`key_points`、`evidence`（`chunk_id` + 原文逐字 `quote`）；拒答题带 `refuse_kind`。设计说明与判分规则见 `evals/README.md`。
-- `scripts/eval_check.py`：结构校验 + 证据回查语料库（37 条 quote 全部在对应 chunk 原文里逐字命中；E18 用 `absence_keywords` 在 python 语料里反向确认缺口）。`tests/test_eval_set.py` 接进 pytest → **79 passed**。
+- `scripts/eval_check.py`：结构校验 + 证据回查语料库（37 条 quote 全部在对应 chunk 原文里逐字命中；E18 用 `absence_keywords` 在 python 语料里反向确认缺口）。`tests/test_eval_set.py` 接进 pytest → D12 后 **87 passed**（含 `test_eval_metrics.py` 8 例）。
 - 判分：可答题看 `key_points` 覆盖 + 引用是否有效；拒答题看 `refused=true` 且没有编造事实，`no_retrieval_hit` / `model_refused` 两层都算对。这套是 dev 集，D13 调参后的结论要在独立留出集上复核。
+
+## RAGAS 四指标基线（D12）
+
+- 实现：`app/eval_metrics.py`（自写 LLM 判官 + precision@k 公式，不依赖 ragas 包）+ `scripts/eval_run.py`（跑题、落 JSONL、汇总均值与分母 N；支持 `--tag`、`--min-score`、`--top-k`、`--no-rerank` 做调参前后对比，可断点续跑）。
+- 跑法：
+
+```powershell
+# 基线（默认 top_k=8, min_score=0.70, 开 rerank）
+.venv\Scripts\python.exe -X utf8 -m scripts.eval_run --tag baseline --concurrency 3
+# 调参对比：比如把阈值降到 0.60（结果写进 data/eval_summary_low_threshold.json）
+.venv\Scripts\python.exe -X utf8 -m scripts.eval_run --tag low_threshold --min-score 0.60 --concurrency 3
+```
+
+- 基线结果（dev 集 20 题，top_k=8，min_score=0.70，LLM=magpie group/never-stuck，judge 同模型）：
+
+| 指标 | 均值 | 计入分母的样本 N | 说明 |
+|---|---|---|---|
+| faithfulness | 0.9825 | 6 | 只评了「答出答案」的 6 题（15 道应答题里 9 道被拒答，不计入） |
+| answer_relevancy | 0.9000 | 6 | 同上，分母只有 6 |
+| context_precision | 1.0000 | 9 | 评了有标准答案且上下文非空的 9 题（含 3 道模型拒答题）；E10 相关≠够用 |
+| context_recall | 0.5972 | 9 | 标准答案要点只有约 60% 能由上下文推出 |
+
+- **诊断对照**：gold 证据块真实进入上下文的比率 evidence_recall_ctx 只有 **0.3556**（远低于 judge 的 context_recall 0.5972）；可答题 15 道只答出 6 道（6 道 no_retrieval_hit 检索门挡死、3 道 model_refused），拒答题 5/5 正确拒答；行为符合率 11/20。
+- **结论**：不能拿「faithfulness 0.98」说系统好——它是幸存者偏差（答不上来的全拒答了）。问题在检索层：阈值 0.70 过严 + 召回不足（context_recall 0.60），D13 用同一脚本做修复前后对比。
 
 ## 目录
 
@@ -177,6 +201,7 @@ kb-qa/
 │   ├── qa_set.json         # D11：20 条评测集（15 可答 + 5 拒答，带证据）
 │   └── README.md           # 评测集说明、判分规则、出题纪律
 ├── app/
+│   ├── eval_metrics.py     # D12：RAGAS 四指标判官与 precision@k 公式
 │   ├── main.py             # 服务入口、路由、访问日志中间件
 │   ├── config.py           # 环境变量与提供方配置
 │   ├── llm.py              # 模型调用层（重试、限流、流式）
@@ -196,13 +221,14 @@ kb-qa/
 │   ├── ask_lab.py          # D8：rerank + 引用 + 拒答实验
 │   ├── badcase_lab.py      # D9：对运行中的 /ask 跑 10 条手工 bad case 探针
 │   ├── demo_ask.py         # D10：一次发 3 个 /ask 请求（正常问答 + 两条拒答）
-│   └── eval_check.py       # D11：评测集自检（结构 + 证据回查语料库）
+│   ├── eval_check.py       # D11：评测集自检（结构 + 证据回查语料库）
+│   └── eval_run.py         # D12：跑评测集 + RAGAS 四指标 + 汇总
 ├── tests/
 │   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
 │   ├── test_llm.py / test_structured.py / test_chunking.py
 │   ├── test_embeddings.py / test_vectorstore.py
 │   ├── test_rag.py
-│   ├── test_eval_set.py    # D11：评测集结构与证据回查（2 例）
+│   ├── test_eval_set.py / test_eval_metrics.py  # D11/D12：评测集自检（2 例）+ 指标公式与判官解析（8 例）
 │   └── test_ask_api.py     # D9：POST /ask 接口测试（6 例）
 ├── data/                  # 本地向量库与模型缓存，不进 git（data/kb.sqlite3、data/models/）
 ├── requirements.txt

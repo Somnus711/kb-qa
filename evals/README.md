@@ -89,8 +89,21 @@
 
 - 只有 20 条，每条权重 5%，一两题的波动不能当结论；D15 前计划扩到 30+ 并分 dev / test。
 - `gold_answer` 与 `key_points` 由 AI 辅助起草，用户目前是审阅者而非出题人；D11 的脱开任务就是让用户自己出一道并给证据。
-- E20（接口限流）尚未实测，基线结果等 D12 跑；E19 只测过演示请求的拒答。
-- 这套题只评「答得对不对」的规则分；RAGAS 四指标（faithfulness / answer relevancy / context precision / context recall）的自动跑法在 D12 落地。
+- E20（接口限流）D12 基线实测：`no_retrieval_hit` 正确拒答（检索门直接挡住，0 次 LLM 调用）；E19 同样在检索门拒答。
+- RAGAS 四指标（faithfulness / answer relevancy / context precision / context recall）已在 D12 落地（`scripts/eval_run.py`）。
+
+## D12 基线实测（dev 集 20 题，top_k=8，min_score=0.70）
+
+| 指标 | 均值 | N（分母） |
+|---|---|---|
+| faithfulness | 0.9825 | 6（15 道应答题只答出 6 道） |
+| answer_relevancy | 0.9000 | 6 |
+| context_precision | 1.0000 | 9 |
+| context_recall | 0.5972 | 9 |
+
+行为表现：可答题 15 道答出 6 道、被拒答 9 道（`no_retrieval_hit` 6 道：E01/E02/E03/E05/E06/E14；`model_refused` 3 道：E07/E08/E10）；拒答题 5/5 正确拒答。确定性对照指标 evidence_recall_ctx（gold 证据块或其父块真正进入上下文的比例）均值 **0.3556**。完整逐题结果在本地 `data/eval_results_baseline.jsonl` 与 `data/eval_summary_baseline.json`（`data/` 不进 git）。
+
+另：pytest 全套当前 **87 passed**。
 
 ## 改题流程
 
