@@ -1,6 +1,6 @@
-# 项目 A · 评测集（D11）
+# 项目 A · 评测集（D11 建，D13 修订）
 
-> 20 条问答对 = **15 条可答 + 5 条拒答**。这是 D12 跑指标、D13 做修复前后对比的**同一套基准题**，也是 dev 集：后续允许在这套题上调参，但结论必须在独立留出集上复核（见文末「局限与纪律」）。
+> 当前题库 20 条 = **16 条可答 + 4 条拒答**（初版为 15+5；D13 把被实验证明标错的 E18 从语料缺口改判为可答，见下）。这是 D12 跑指标、D13 做修复前后对比的**同一套基准题**，也是 dev 集：后续允许在这套题上调参，但结论必须在独立留出集上复核（见文末「局限与纪律」）。
 
 ## 文件与用法
 
@@ -33,7 +33,8 @@
 | `gold_answer` | 标准答案（只答可答题；由语料原文写成，不夹带外部知识） |
 | `key_points` | 标准答案必须覆盖的事实点，判分时逐条核对 |
 | `evidence` | `[{chunk_id, quote}]`：标准答案的原文依据，`quote` 必须逐字出现在该 chunk 里 |
-| `absence_keywords` / `absence_scope` | 仅缺口类拒答题：这些词在本语料里应 0 命中，用来反向证明「真是缺口」 |
+| `absence_keywords` / `absence_scope` | 仅缺口类拒答题：这些词在本语料里应 0 命中（只是弱线索，不能单独证明缺口） |
+| `gap_confirmed_by` | 仅 `corpus_gap` 必填（D13 护栏）：写清做过哪些语义确认（查过哪些目录/章节、试过哪些同义说法），缺了就自检失败 |
 | `origin` | `D9#n` = D9 实测继承；`new` = 新题 |
 | `notes` | D9 的实测结果或出题说明（可追溯） |
 
@@ -41,12 +42,14 @@
 
 | 维度 | 分布 |
 |---|---|
-| 总数 | 20 题 = 可答 15 + 拒答 5 |
-| 可答题来源（按证据块） | fastapi 5（E01–E05）· progit 6（E06–E11）· python 4（E12–E15） |
-| 可答题难度 | easy 5 · medium 6 · hard 4 |
-| 可答题类别 | how_to 7 · comparison 4 · concept 2 · command 1 · single_fact 1 |
-| 拒答类型 | out_of_domain 1（红烧肉）· not_in_corpus 2（K8s 部署、接口限流）· corpus_gap 1（with 语句）· source_mismatch 1（source=fastapi 问 git） |
-| 题目来源 | D9 实测继承 10 条（7 可答 + 3 拒答）· 新题 10 条 |
+| 总数 | 20 题 = 可答 16 + 拒答 4（D13 修订后） |
+| 可答题来源（按证据块） | fastapi 5 · progit 6 · python 5 |
+| 可答题难度 | easy 5 · medium 7 · hard 4 |
+| 可答题类别 | how_to 8 · comparison 4 · concept 2 · command 1 · single_fact 1 |
+| 拒答类型 | out_of_domain 1（红烧肉）· not_in_corpus 2（K8s 部署、接口限流）· source_mismatch 1（source=fastapi 问 git） |
+| 题目来源 | D9 实测继承 10 条（9 可答 + 1 拒答，含 E18 修订）· 新题 10 条 |
+
+**E18 修订（D13）**：D11 把「Python 里 with 语句怎么用」标成 `corpus_gap`，依据是 python.md 里没有「with 语句」「上下文管理器」两个短语。D12 的 0.60 实验里系统用 FastAPI Lifespan 块答出了 with 用法，复查发现 python.md 的 7.2 读写文件（`python#p00069c003`）、8.8 预定义的清理操作（`python#p00080c000`）都讲了 `with open`。根因：**把「短语没出现」当成了「知识不存在」**——字面关键词搜不到不等于语料没内容。E18 改为可答题，证据用 `python#p00069c003` / `python#p00080c000`，41 条 quote 全部逐字回查通过。
 | 已知难例（标签） | 换词/语义鸿沟 E02 · 阈值风险 E01/E06 · 长父块回退 E07 · 章节被挤占 E08 · source 过滤 E19 · 域内无答案 E17/E20 |
 
 **D9 继承的 10 条就是真实失败集**：E01/E02/E06/E07/E08 在 D9 里是该答没答（其中 2 条被阈值挡、3 条是召回失败），E12/E09 是当时答对的对照，E16/E17/E18 是当时正确拒答的回归项。

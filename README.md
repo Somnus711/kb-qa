@@ -164,7 +164,7 @@ D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_mo
 
 ## 评估集（D11）
 
-- `evals/qa_set.json`：**20 条问答对 = 15 可答 + 5 拒答**。可答题来源 fastapi 5 / progit 6 / python 4；难度 easy 5 / medium 6 / hard 4；可答类别 how_to 7 / comparison 4 / concept 2 / command 1 / single_fact 1；拒答类型 out_of_domain 1 / not_in_corpus 2 / corpus_gap 1 / source_mismatch 1。10 条继承 D9 实测题（7 可答 + 3 拒答），10 条新题。
+- `evals/qa_set.json`：**20 条问答对 = 16 可答 + 4 拒答（D13 修订后）**。可答题来源 fastapi 5 / progit 6 / python 5。D11 初版是 15+5，D13 修订了 E18：原标「语料缺口」被阈值实验推翻（python.md 7.2 读写文件、8.8 预定义清理操作都讲了 `with open`），改标可答题；`corpus_gap` 类题目现在必须填 `gap_confirmed_by` 说明语义确认过程，不能只靠关键词 0 命中。
 - 每条可答题带 `gold_answer`、`key_points`、`evidence`（`chunk_id` + 原文逐字 `quote`）；拒答题带 `refuse_kind`。设计说明与判分规则见 `evals/README.md`。
 - `scripts/eval_check.py`：结构校验 + 证据回查语料库（37 条 quote 全部在对应 chunk 原文里逐字命中；E18 用 `absence_keywords` 在 python 语料里反向确认缺口）。`tests/test_eval_set.py` 接进 pytest → D12 后 **87 passed**（含 `test_eval_metrics.py` 8 例）。
 - 判分：可答题看 `key_points` 覆盖 + 引用是否有效；拒答题看 `refused=true` 且没有编造事实，`no_retrieval_hit` / `model_refused` 两层都算对。这套是 dev 集，D13 调参后的结论要在独立留出集上复核。
@@ -208,6 +208,40 @@ D8 实测（bge-small-zh + magpie，min_score=0.70）：rerank 把「response_mo
 
 读法：降阈值确实把 E01 / E03 / E05 / E10 的真块捞回来了（E01 的证据块召回 0 → 1.0，答案 4 个指标全 1.0），代价是 context_precision 从 1.0 掉到 0.85、相关块占比掉到 0.56、并且让本该拒答的 E18 泄漏。**faithfulness 从 0.98 升到 1.00 不代表系统变好**——只是分母从 6 换成 10 的另一批题。另外这次跑还暴露一个评测集自身的 bug：E18 标成「语料缺口」其实不成立（python.md 的 7.2 读写文件、8.8 预定义清理操作里都有 `with open(...)` 用法，`absence_keywords` 只做字面短语匹配会误判），D13 要先修评测集再重跑基线。E11 那次因上游连接失败整题丢失（已给评测脚本加整题重试 `--retries`、`error_ids` 单列、`--summarize-only`，重跑后补回：答出数 9 → 10）。
 
+## 归因与回归：混合检索修复（D13）
+
+- 混合检索 `app/lexical.py`：`BM25Index`（中英文混合分词：英文按标识符切，中文用 2 字滑窗 bigram；章节名额外计入词频）+ `rrf_fuse`（Reciprocal Rank Fusion，`score = Σ 1/(k+rank)`，k=60）融合向量路与词面路名次。入口 `search_hybrid`，`answer_question` / `eval_run` 通过 `retrieval="hybrid"` 开启。
+- 设计取舍：混合模式**不走 `min_score` 向量分硬门**（向量分阈值是向量路的尺子，词面捞回来的低向量分真块不该被同一把尺子再砍一遍），拒答交给后面的 rerank 与模型拒答。词面独有块用 numpy 从 `vec_chunks` 补算真实向量分，只用于展示。
+- 对比工具：`scripts/compare_runs.py`（`python -m scripts.compare_runs v2_base v2_hybrid` 直接输出前后对照表与变好/变差清单）。
+
+跑法：
+
+```powershell
+.venv\Scripts\python.exe -X utf8 -m scripts.eval_run --tag v2_base --concurrency 3
+.venv\Scripts\python.exe -X utf8 -m scripts.eval_run --tag v2_hybrid --retrieval hybrid --concurrency 3
+.venv\Scripts\python.exe -X utf8 -m scripts.compare_runs v2_base v2_hybrid
+```
+
+### 修复前后对比（修订后的同一批 20 题：16 可答 + 4 拒答）
+
+| 指标 | 纯向量 v2_base | 混合检索 v2_hybrid |
+|---|---|---|
+| 应答题答出 | 6/16 | **15/16** |
+| 正确拒答 | 4/4 | **4/4（未退化）** |
+| faithfulness | 1.000 (N=6) | **1.000 (N=15)** |
+| answer_relevancy | 0.842 (N=6) | **0.957 (N=15)** |
+| context_precision | 0.889 (N=9) | **0.984 (N=16)** |
+| context_recall | 0.611 (N=9) | **0.834 (N=16)** |
+| gold 证据块进上下文（确定性，不经 LLM） | 0.333 | **0.646** |
+| 平均耗时 | 2763ms | **11334ms** |
+
+变好 9 题（E01/E02/E03/E05/E06/E07/E10/E14/E18），变差 **0 题**。这次 `faithfulness` 在分母从 6 涨到 15 的情况下仍是 1.0，和单纯降阈值的「数字变好看但拒答失守」不同，说明**召回质量真的提升、生成侧没接住幻觉负担**。
+
+### 代价与残留
+
+- **代价是延迟与调用成本**：平均耗时 2.8s → 11.3s。主因是「答出来的题从 6 变 15」（本来 33ms 直接拒答的题现在要走 rerank+生成），以及**检索门让位后拒答变贵了**：红烧肉从 `no_retrieval_hit`（33ms、0 次 LLM）变成 `model_refused`（11004ms、完整走完 LLM）。剥离混杂看同样答出的题：E13 2.1s→2.7s、E15 7.9s→5.3s、E12 5.6s→6.6s，说明耗时上涨大半是结构变化，不是模型本身变慢。下一步优化方向：给混合检索保留一个「明显无关才挡」的低阈值底门（如向量分 < 0.40 直接拒答），找回红烧肉这类域外题的低延迟拒答。
+- **残留唯一失败 E08（merge vs rebase）**：召回的 5 块不是「3.6 变基 > 变基 vs. 合并」（`progit#p00125`）那一节，模型拒答。离线验证：把问题改成中文「变基 和 合并 有什么区别」后，混合检索**第 1 名就命中目标节**；而简单把中英文都塞进 query（`git merge 合并 和 git rebase 变基 区别`）反而搜不到（token 被稀释）。归因：**查询中英文术语与语料中文术语不一致**（用户在中间态语言提问），下一步用查询改写（术语归一）解决。
+
 ## 目录
 
 ```
@@ -224,6 +258,7 @@ kb-qa/
 │   ├── local_embeddings.py # 本地 embedding：fastembed + ONNX（bge-small-zh-v1.5）
 │   ├── embedding_backend.py# 按 EMBEDDING_BACKEND 选 local / http
 │   ├── vectorstore.py      # sqlite-vec：build_index / search / search_diverse / parent_text
+│   ├── lexical.py          # D13：BM25 词面检索 + RRF 混合召回
 │   ├── rag.py              # D8：rerank / 上下文拼装 / 带引用回答 / 引用校验 / 拒答
 │   ├── chunking.py         # 文档切分：fixed / heading / parent_child 三种策略
 │   ├── structured.py       # 结构化输出闭环（schema + 校验 + 回喂修复）
@@ -237,7 +272,8 @@ kb-qa/
 │   ├── badcase_lab.py      # D9：对运行中的 /ask 跑 10 条手工 bad case 探针
 │   ├── demo_ask.py         # D10：一次发 3 个 /ask 请求（正常问答 + 两条拒答）
 │   ├── eval_check.py       # D11：评测集自检（结构 + 证据回查语料库）
-│   └── eval_run.py         # D12：跑评测集 + RAGAS 四指标 + 汇总
+│   ├── eval_run.py         # D12/D13：跑评测集 + RAGAS 四指标（支持 --retrieval hybrid）
+│   └── compare_runs.py     # D13：两次评测的前后对比表
 ├── tests/
 │   ├── test_health.py / test_echo.py / test_chat_api.py / test_config.py
 │   ├── test_llm.py / test_structured.py / test_chunking.py

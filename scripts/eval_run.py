@@ -74,6 +74,7 @@ async def evaluate_one(
                     min_score=min_score,
                     source=item.get("source"),
                     use_rerank=not args.no_rerank,
+                    retrieval=args.retrieval,
                 )
                 break
             except Exception as exc:  # noqa: BLE001
@@ -138,8 +139,9 @@ async def evaluate_one(
             "evidence_recall_hits": evidence_hit_ratio(ev_ids, _hit_ids(res)),
             "behavior_ok": behavior_ok,
             "params": {
+                "retrieval": args.retrieval,
                 "top_k": args.top_k or 8,
-                "min_score": min_score,
+                "min_score": (None if args.retrieval == "hybrid" else min_score),
                 "use_rerank": not args.no_rerank,
             },
         }
@@ -199,6 +201,7 @@ async def main() -> int:
     p.add_argument("--top-k", type=int, default=None)
     p.add_argument("--min-score", type=float, default=None, help="默认 0.70；传负数表示不设阈值")
     p.add_argument("--no-rerank", action="store_true")
+    p.add_argument("--retrieval", choices=["vector", "hybrid"], default="vector", help="召回方式：vector 纯向量（过 min_score）/ hybrid 向量+BM25 RRF 融合（不走 min_score）")
     p.add_argument("--retries", type=int, default=2, help="整题失败重试次数（默认 2）")
     p.add_argument("--summarize-only", action="store_true", help="不跑题，只用已有 JSONL 重新生成汇总")
     args = p.parse_args()
@@ -257,8 +260,9 @@ async def main() -> int:
     summary = summarize(ordered)
     summary["params"] = {
         "tag": args.tag,
+        "retrieval": args.retrieval,
         "top_k": args.top_k or 8,
-        "min_score": None if (args.min_score is not None and args.min_score < 0) else (args.min_score if args.min_score is not None else 0.70),
+        "min_score": None if (args.retrieval == "hybrid" or (args.min_score is not None and args.min_score < 0)) else (args.min_score if args.min_score is not None else 0.70),
         "use_rerank": not args.no_rerank,
     }
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -25,6 +25,7 @@ from typing import Any, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.lexical import search_hybrid
 from app.llm import LLMClient
 from app.structured import StructuredOutputError, structured_call
 from app.vectorstore import Hit, parent_text, search
@@ -308,6 +309,8 @@ async def answer_question(
     max_blocks: int = 5,
     per_block_max: int = 2500,
     max_citation_repairs: int = 1,
+    retrieval: str = "vector",
+    pool: int = 30,
 ) -> RAGResult:
     """一条问题的完整 RAG 链路。"""
     t_start = time.perf_counter()
@@ -315,7 +318,10 @@ async def answer_question(
 
     t = time.perf_counter()
     qvec = (await embedder.embed([question]))[0]
-    hits = search(conn, qvec, top_k=top_k, min_score=min_score, source=source)
+    if retrieval == "hybrid":
+        hits = search_hybrid(conn, question, qvec, top_k=top_k, source=source, pool=pool)
+    else:
+        hits = search(conn, qvec, top_k=top_k, min_score=min_score, source=source)
     stage["retrieve"] = round((time.perf_counter() - t) * 1000, 1)
 
     if not hits:

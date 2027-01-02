@@ -48,9 +48,9 @@ def load_eval_set(path: str | Path | None = None) -> list[dict[str, Any]]:
     return data
 
 
-def validate_structure(items: list[dict[str, Any]]) -> list[str]:
+def validate_structure(items: list[dict[str, Any]], *, check_total: bool = True) -> list[str]:
     errors: list[str] = []
-    if len(items) != EXPECTED_TOTAL:
+    if check_total and len(items) != EXPECTED_TOTAL:
         errors.append(f"总题数应为 {EXPECTED_TOTAL}，实际 {len(items)}")
     seen: Counter[str] = Counter()
     for idx, item in enumerate(items):
@@ -105,6 +105,13 @@ def validate_structure(items: list[dict[str, Any]]) -> list[str]:
                 errors.append(f"{eid}: 拒答题不需要 key_points")
             if evidence:
                 errors.append(f"{eid}: 拒答题不应有 evidence")
+            # 护栏（D13 新增）：语料缺口不能只靠「关键词搜不到」判定（E18 踩过坑）
+            if item.get("refuse_kind") == "corpus_gap":
+                confirmed = str(item.get("gap_confirmed_by") or "").strip()
+                if not confirmed:
+                    errors.append(
+                        f"{eid}: corpus_gap 必须填 gap_confirmed_by（写清做过哪些语义确认，如查过哪些目录章节/同义说法），不能只靠 absence_keywords"
+                    )
     for eid, n in seen.items():
         if n > 1:
             errors.append(f"{eid}: id 重复 {n} 次")
